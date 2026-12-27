@@ -26,6 +26,7 @@
 - Пароли от МЭШ, «Моей школы» и Госуслуг не вводятся в нативные формы приложения.
 
 ### 4. Сетевая безопасность и валидация ввода
+- В `2.8.1-alpha` удалены зависимости WebRTC и Firebase Messaging, а также разрешения микрофона, аудио, звонков и Bluetooth (`RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, `BLUETOOTH`, `BLUETOOTH_CONNECT`, `FOREGROUND_SERVICE_MICROPHONE`, `USE_FULL_SCREEN_INTENT`).
 - `CloudSessionManager.baseUrl()` допускает `http://` только если явно включён флаг `allowInsecureHttpInDev`; в production (`standard` flavor основного приложения) при HTTPS-адресе выставляется `usesCleartextTraffic=false`.
 - `UsernameValidator` ограничивает логины ASCII-символами `[a-z][a-z0-9_.]{2,23}`, блокирует зарезервированные имена и простые гомоглифы/leetspeak-варианты (`0→o`, `1/l→i`, `3→e`, `4→a`, `5→s`, `7→t`, `8→b`, `rn→m`, `vv→w`). Окончательная проверка всегда остаётся на сервере.
 - В релизных сборках основного приложения R8/ProGuard включён (`isMinifyEnabled = true`, `isShrinkResources = true`), вызовы `android.util.Log.v/d/i` вырезаются; ключи `GEMINI_API_KEY_*`, `MESH_OAUTH_CLIENT_SECRET`, `MYSCHOOL_OAUTH_CLIENT_SECRET` в `release` принудительно выставляются в пустые строки.
