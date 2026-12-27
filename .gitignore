@@ -1,0 +1,39 @@
+# Local environment and IDE
+local.properties
+local_ai_keys.properties
+*.iml
+.idea/
+.vscode/
+.gradle/
+build/
+
+# Secrets, keystores, and certificates
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+.env
+.env.*
+secrets.*
+credentials.*
+google-services.json
+
+# Binaries, packages, dumps, and logs
+*.apk
+*.aab
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.sql
+*.log
+*.hprof
+*.tar.gz
+*.zip
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
