@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/adaptive_panel" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false">
+    <LinearLayout android:id="@+id/adaptive_header" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false" />
+    <FrameLayout android:id="@+id/adaptive_space_top" android:layout_width="1dp" android:layout_height="0dp"
+        android:layout_weight="1" />
+    <LinearLayout android:id="@+id/adaptive_hero" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:baselineAligned="false" android:gravity="center_vertical"
+        android:clipChildren="false" android:clipToPadding="false">
+        <LinearLayout android:id="@+id/adaptive_subject" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="68" android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false" />
+        <LinearLayout android:id="@+id/adaptive_timer" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="32" android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/adaptive_meter" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" />
+    <FrameLayout android:id="@+id/adaptive_space_bottom" android:layout_width="1dp" android:layout_height="0dp"
+        android:layout_weight="1" />
+    <LinearLayout android:id="@+id/adaptive_footer" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false" />
+    <FrameLayout android:id="@+id/adaptive_space_tail" android:layout_width="1dp" android:layout_height="0dp"
+        android:layout_weight="1" android:visibility="gone" />
+    <LinearLayout android:id="@+id/adaptive_summary" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false" />
+</LinearLayout>

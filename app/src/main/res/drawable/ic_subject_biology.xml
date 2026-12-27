@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Biology: refined DNA double helix with 5 balanced base-pair rungs -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M7.2,4.0C7.2,8.4 16.8,9.6 16.8,14.0C16.8,16.5 15.2,18.2 12.6,19.8 M16.8,4.0C16.8,8.4 7.2,9.6 7.2,14.0C7.2,16.5 8.8,18.2 11.4,19.8 M7.7,5.8H16.3 M9.4,8.6H14.6 M9.4,11.8H14.6 M7.7,14.8H16.3 M9.2,17.5H14.8" />
+</vector>

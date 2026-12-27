@@ -3,7 +3,7 @@
 **SchoolFlow** — минималистичный Android-клиент для школьного дневника и сервисов МЭШ в стиле **AMOLED Minimal Dark** (`#000000`).
 
 - **Платформа:** Android 9–17 (`API 28–37`)
-- **Текущая версия:** `2.8.1-alpha` (`versionCode = 92`)
+- **Текущая версия:** `2.9.0-beta` (`versionCode = 93`)
 - **Стек:** Kotlin, Jetpack Compose, Hilt, Room, DataStore, Coroutines / `StateFlow`, WorkManager, OkHttp
 
 ## Возможности
@@ -43,7 +43,13 @@
 - `gradle/libs.versions.toml`, `pom.xml` — перечень зависимостей для проверки уязвимостей (`OSV-Scanner`).
 - `.github/workflows/security-scan.yml` — проверки Gitleaks, TruffleHog, Semgrep и OSV-Scanner.
 
-*UI-экраны, модули учебных разделов, серверная часть и файлы подписи находятся вне этого репозитория.*
+### Полный исходный код приложения и сервера (`2.9.0-beta`)
+
+- `app/` — полный исходный код Android-клиента (`Standard` и `Developer` flavors): расписание, оценки, задания, ЦДЗ (`Universal CDZ Engine`), олимпиады, питание, электронные тетради, рейтинг класса, виджеты, офлайн-OCR, SchoolFlow AI, ресурсы, схемы Room и unit/instrumented-тесты.
+- `server/` — Python-бэкенд (`SERVER_VERSION = "2.9.0-beta"`), модули `sf_backend/`, тесты и шаблоны деплоя (`server/deploy/`).
+- `docs/CDZ_ENGINE.md`, `REPORT-2.9-BETA.md`, `BACKEND_RELEASE_POLICY.md`, `AGENTS.md` — техническая документация и отчёт о выпуске `2.9.0-beta`.
+
+*Токены, секретные API-ключи, OAuth-креды, хеши ключей подписок/бета-доступа, скрипты выдачи ключей (`admin_dev_keys.py`, `admin_promos.py`), файлы подписи (`.jks`/`.keystore`), локальные базы данных (`.db`), APK-сборки, архивы и боевой IP/домен VPS исключены из публичного репозитория. Для локальной сборки скопируйте `local_ai_keys.properties.example` в `local_ai_keys.properties`.*
 
 ## Документация
 

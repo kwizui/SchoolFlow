@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="journal_by_date">По дате</string>
+    <string name="journal_by_subject">По предмету</string>
+    <string name="journal_period">Период</string>
+    <string name="journal_all">Все даты</string>
+    <string name="journal_pick_date">Выбрать дату</string>
+    <string name="journal_no_date">Без даты</string>
+    <string name="journal_date_unknown">Дата не указана</string>
+    <string name="journal_period_empty">За выбранный период оценок нет.</string>
+    <string name="journal_grade_detail_title">Подробно об оценке</string>
+    <string name="journal_expand_subject">Раскрыть оценки по предмету</string>
+    <string name="journal_collapse_subject">Свернуть оценки по предмету</string>
+    <string name="journal_open_grade_detail">Открыть подробности оценки</string>
+</resources>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path name="task_attachments" path="task_attachments/" />
+    <files-path name="ai_attachments" path="ai_attachments/" />
+    <cache-path name="mesh_homework" path="mesh_homework/" />
+    <cache-path name="workbook_files" path="workbook_files/" />
+    <cache-path name="camera_captures" path="camera_captures/" />
+    <cache-path name="camera" path="camera/" />
+</paths>

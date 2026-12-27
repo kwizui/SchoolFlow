@@ -1,0 +1,7 @@
+[Unit]
+Description=Daily PostgreSQL backup for School Flow 1.8
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/schoolflow/deploy/backup_pg.sh

@@ -1,0 +1,18 @@
+# Local API key configuration for closed debug Alpha builds only.
+# Copy to local_ai_keys.properties (gitignored) and fill your three keys.
+# Public release builds NEVER embed these keys.
+GEMINI_API_KEY_1=
+GEMINI_API_KEY_2=
+GEMINI_API_KEY_3=
+
+# Public Android build configuration for calling with your own API and Firebase project.
+# Only fill in values from this Firebase project's Android client configuration.
+SCHOOLFLOW_STANDARD_SERVER_URL=
+SCHOOLFLOW_STANDARD_FCM_APP_ID=
+SCHOOLFLOW_STANDARD_FCM_API_KEY=
+SCHOOLFLOW_STANDARD_FCM_PROJECT_ID=
+SCHOOLFLOW_STANDARD_FCM_SENDER_ID=
+SCHOOLFLOW_DEVELOPER_FCM_APP_ID=
+SCHOOLFLOW_DEVELOPER_FCM_API_KEY=
+SCHOOLFLOW_DEVELOPER_FCM_PROJECT_ID=
+SCHOOLFLOW_DEVELOPER_FCM_SENDER_ID=

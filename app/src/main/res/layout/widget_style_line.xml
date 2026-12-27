@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/styled_line" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="horizontal" android:baselineAligned="false" android:gravity="center_vertical"
+    android:clipChildren="false" android:clipToPadding="false">
+    <ImageView android:id="@+id/styled_icon_start" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:scaleType="fitCenter" android:adjustViewBounds="true"
+        android:visibility="gone" android:layout_marginEnd="5dp" android:importantForAccessibility="no" />
+    <FrameLayout android:id="@+id/styled_face" android:layout_width="0dp" android:layout_height="wrap_content"
+        android:layout_weight="1" android:clipChildren="false" android:clipToPadding="false">
+
+    </FrameLayout>
+
+    <ImageView android:id="@+id/styled_icon_end" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:scaleType="fitCenter" android:adjustViewBounds="true"
+        android:visibility="gone" android:layout_marginStart="5dp" android:importantForAccessibility="no" />
+</LinearLayout>

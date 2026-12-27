@@ -1,0 +1,24 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Core Skull Flow emblem shifted slightly up-left to give clean room for the DEV badge -->
+    <path
+        android:strokeColor="@color/schoolflow_accent"
+        android:strokeWidth="4.0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M29,34Q40,31 52,38Q64,31 75,34V63Q64,60 52,67Q40,60 29,63Z M52,38V67 M36,44H44 M60,44H68 M36,51H44 M60,51H68" />
+    <!-- High-contrast DEV pill badge in bottom-right -->
+    <path
+        android:fillColor="#FFFF9F0A"
+        android:pathData="M48,68 H82 A7,7 0 0 1 89,75 V77 A7,7 0 0 1 82,84 H48 A7,7 0 0 1 41,77 V75 A7,7 0 0 1 48,68 Z" />
+    <!-- Crisp vector letters D E V -->
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2.1"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M51,72 V80 H55 Q58,80 58,76 Q58,72 55,72 Z M63,72 H68 M63,76 H67.2 M63,80 H68 M63,72 V80 M72,72 L75.5,80 L79,72" />
+</vector>

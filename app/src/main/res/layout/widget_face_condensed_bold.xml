@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/WidgetGlyphHost">
+    <ImageView style="@style/WidgetGlyphHalo" />
+    <ImageView style="@style/WidgetGlyphClockHalo" />
+    <TextView android:id="@id/styled_text" style="@style/WidgetGlyphText"
+        android:fontFamily="sans-serif-condensed" android:textFontWeight="700" />
+    <Chronometer android:id="@id/styled_clock" style="@style/WidgetGlyphText"
+        android:fontFamily="sans-serif-condensed" android:textFontWeight="700" android:fontFeatureSettings="tnum" />
+</RelativeLayout>

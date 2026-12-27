@@ -1,0 +1,10 @@
+[Unit]
+Description=Run daily PostgreSQL backup for School Flow 1.8
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 UTC
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

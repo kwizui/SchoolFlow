@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- English: translator emblem pairing Latin 'A' with Cyrillic 'Я' and directional swap cue -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M4.5,11.2L7.3,4.8L10.1,11.2 M5.4,9.2H9.2 M18.8,19.2V12.8H15.8A1.8,1.8 0 0,0 15.8,16.4H18.8 M16.4,16.4L14.2,19.2 M13.4,6.4H18.2L16.7,4.9 M10.6,17.6H5.8L7.3,19.1" />
+</vector>

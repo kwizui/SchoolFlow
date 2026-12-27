@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Geography: balanced globe with equator, parallels, and meridian -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M12,4.0A8.0,8.0 0 1,0 12,20.0A8.0,8.0 0 1,0 12,4.0Z M4.2,12.0H19.8 M5.6,8.2Q12.0,9.6 18.4,8.2 M5.6,15.8Q12.0,14.4 18.4,15.8 M12,4.0C9.1,6.6 9.1,17.4 12,20.0C14.9,17.4 14.9,6.6 12,4.0Z" />
+</vector>

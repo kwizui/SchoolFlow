@@ -1,0 +1,70 @@
+{
+  "challenge_attempt_id": 900001,
+  "challenge_test_groups": [
+    {
+      "test_group_num": 1,
+      "challenge_tasks": [
+        {
+          "id": 1001,
+          "task_order": 1,
+          "question_elements": [
+            { "type": "content/text", "text": "Выберите столицу государства (пример):" }
+          ],
+          "answer": {
+            "answer.type": "answer/single",
+            "options": [
+              { "id": "opt-a", "text": "Вариант А" },
+              { "id": "opt-b", "text": "Вариант Б" }
+            ]
+          }
+        },
+        {
+          "id": 1002,
+          "task_order": 2,
+          "question_elements": [
+            { "type": "content/text", "text": "Проанализируйте таблицу и укажите значение x:" },
+            {
+              "type": "content/table",
+              "table": {
+                "rows": 2,
+                "columns": 2,
+                "columnHeaders": true,
+                "cells": {
+                  "0": { "0": "t", "1": "s" },
+                  "1": { "0": "2", "1": "10" }
+                }
+              }
+            }
+          ],
+          "answer": {
+            "answer.type": "answer/number"
+          }
+        },
+        {
+          "id": 1003,
+          "task_order": 3,
+          "question_elements": [
+            { "type": "content/text", "text": "Заполните пропуск в предложении:", "text_id": "instr" },
+            { "type": "content/text", "text": "Water boils at ___ degrees.", "text_id": "body" }
+          ],
+          "answer": {
+            "answer.type": "answer/gap/text/input",
+            "text_position": [
+              { "text_id": "body", "position_id": "gap-1", "position": 15, "hint": "число" }
+            ]
+          }
+        },
+        {
+          "id": 1004,
+          "task_order": 4,
+          "question_elements": [
+            { "type": "content/text", "text": "Неизвестный будущий формат:" }
+          ],
+          "answer": {
+            "answer.type": "answer/future_experimental_widget"
+          }
+        }
+      ]
+    }
+  ]
+}

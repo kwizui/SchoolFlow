@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- School Flow AI Auto signature dual-sparkle emblem -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10.5,3C10.9,7.6 13.9,10.6 18.5,11C13.9,11.4 10.9,14.4 10.5,19C10.1,14.4 7.1,11.4 2.5,11C7.1,10.6 10.1,7.6 10.5,3Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M18.5,13.5C18.7,15.6 20.1,17.0 22.2,17.2C20.1,17.4 18.7,18.8 18.5,20.9C18.3,18.8 16.9,17.4 14.8,17.2C16.9,17.0 18.3,15.6 18.5,13.5Z" />
+</vector>

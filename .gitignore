@@ -37,3 +37,17 @@ google-services.json
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# SchoolFlow full-repo hygiene
+.kotlin/
+qa/
+checkpoints/
+server/.private/
+server/.env
+server/*.db*
+server/__pycache__/
+server/admin_dev_keys.py
+server/admin_promos.py
+*.db-wal
+*.db-shm
+__pycache__/

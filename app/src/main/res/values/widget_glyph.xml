@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="id" name="styled_glyph" />
+    <item type="id" name="styled_halo_image" />
+    <item type="id" name="styled_text" />
+    <item type="id" name="styled_clock" />
+    <item type="id" name="styled_clock_halo" />
+    <dimen name="widget_halo_origin">-16dp</dimen>
+
+    <style name="WidgetGlyphHost">
+        <item name="android:id">@id/styled_glyph</item>
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:clipChildren">false</item>
+        <item name="android:clipToPadding">false</item>
+    </style>
+
+    <!-- Match the measured text bounds. Optical offsets are translations after layout. -->
+    <style name="WidgetGlyphHalo">
+        <item name="android:id">@id/styled_halo_image</item>
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">0dp</item>
+        <item name="android:layout_alignLeft">@id/styled_text</item>
+        <item name="android:layout_alignRight">@id/styled_text</item>
+        <item name="android:layout_alignTop">@id/styled_text</item>
+        <item name="android:layout_alignBottom">@id/styled_text</item>
+        <item name="android:scaleType">matrix</item>
+        <item name="android:translationX">@dimen/widget_halo_origin</item>
+        <item name="android:translationY">@dimen/widget_halo_origin</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+
+    <style name="WidgetGlyphClockHalo" parent="WidgetGlyphHalo">
+        <item name="android:id">@id/styled_clock_halo</item>
+        <item name="android:layout_alignLeft">@id/styled_clock</item>
+        <item name="android:layout_alignRight">@id/styled_clock</item>
+        <item name="android:layout_alignTop">@id/styled_clock</item>
+        <item name="android:layout_alignBottom">@id/styled_clock</item>
+        <item name="android:visibility">gone</item>
+    </style>
+
+    <style name="WidgetGlyphText">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:fallbackLineSpacing">false</item>
+        <item name="android:breakStrategy">simple</item>
+        <item name="android:hyphenationFrequency">none</item>
+        <item name="android:textDirection">firstStrongLtr</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:visibility">gone</item>
+    </style>
+</resources>

@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Claude starburst logo (12 tapered rays radiating from center) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M11.15,2.2h1.7l0.45,7.05l4.4,-5.45l1.35,1.05l-4.25,5.65l6.6,-2.55l0.6,1.6l-6.65,2.4l6.65,2.4l-0.6,1.6l-6.6,-2.55l4.25,5.65l-1.35,1.05l-4.4,-5.45l-0.45,7.05h-1.7l-0.45,-7.05l-4.4,5.45l-1.35,-1.05l4.25,-5.65l-6.6,2.55l-0.6,-1.6l6.65,-2.4l-6.65,-2.4l0.6,-1.6l6.6,2.55l-4.25,-5.65l1.35,-1.05l4.4,5.45z" />
+</vector>

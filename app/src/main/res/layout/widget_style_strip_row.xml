@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/styled_strip_row" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="horizontal" android:baselineAligned="false" android:gravity="center_vertical"
+    android:clipChildren="false" android:clipToPadding="false">
+    <LinearLayout android:id="@+id/styled_strip_start" android:layout_width="0dp"
+        android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical"
+        android:clipChildren="false" android:clipToPadding="false" />
+    <LinearLayout android:id="@+id/styled_strip_end" android:layout_width="wrap_content"
+        android:layout_height="wrap_content" android:layout_marginStart="6dp" android:orientation="vertical"
+        android:gravity="end" android:clipChildren="false" android:clipToPadding="false" />
+</LinearLayout>

@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- German: stylized language translation card with 'Ä' (umlaut) & swap arc -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M5.5,15.5L9.2,7.5L12.9,15.5 M6.8,13.0H11.6 M15.2,7.5H19.2V11.5 M19.2,7.5L14.8,11.9 M8.8,19.2H4.8V15.2 M19.2,15.8C17.8,18.2 15.2,19.5 12.2,19.2" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M7.6,4.8m-0.95,0a0.95,0.95 0 1,0 1.9,0a0.95,0.95 0 1,0 -1.9,0 M10.8,4.8m-0.95,0a0.95,0.95 0 1,0 1.9,0a0.95,0.95 0 1,0 -1.9,0" />
+</vector>
