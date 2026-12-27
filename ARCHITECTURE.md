@@ -1,27 +1,27 @@
-# Архитектура SchoolFlow и модуля авторизации
+# Архитектура SchoolFlow
 
-## Общий обзор приложения (закрытая часть)
+## Общее устройство приложения
 
-SchoolFlow построен как единый Android-клиент (Kotlin, Jetpack Compose, Hilt, Room `v17`, DataStore, Kotlin Coroutines / `StateFlow`, WorkManager) с дизайн-системой **AMOLED Minimal Dark** (`#000000`):
+SchoolFlow построен как единый Android-клиент на Kotlin, Jetpack Compose, Hilt, Room (`v17`), DataStore, Kotlin Coroutines / `StateFlow` и WorkManager в дизайн-системе **AMOLED Minimal Dark** (`#000000`):
 
-- 5 основных разделов нижней навигации: Расписание, Оценки, Задания, Школа (Олимпиады, Питание, Электронные тетради, Посещаемость, Рейтинг класса) и Настройки.
+- 5 разделов нижней навигации: Расписание, Оценки, Задания, Школа (Олимпиады, Питание, Электронные тетради, Посещаемость, Рейтинг класса) и Настройки.
 - Локальная база Room `v17` хранит пользовательские и синхронизированные школьные данные без сырых OAuth-токенов; при обновлении `v16 → v17` удаляются устаревшие таблицы `social_*`.
-- Серверная часть (закрытая) обслуживает аккаунт SchoolFlow, синхронизацию и запросы к ИИ; секретные ключи провайдеров не включаются в APK.
+- Серверная часть обслуживает аккаунт SchoolFlow, синхронизацию и запросы к ИИ; секретные ключи провайдеров не включаются в APK.
 
-## Модуль авторизации (открытая часть)
+## Подсистема авторизации и сессий
 
-Открытый модуль разделён на два независимых контура:
+Подсистема разделена на два независимых контура:
 
-1. **Контур аккаунта SchoolFlow** (`app.schoolflow.auth`) — Google Credential Manager и собственный логин/пароль SchoolFlow, работа с бэкендом SchoolFlow и хранение токенов в `SecureTokenStore`.
-2. **Контур внешнего электронного дневника** (`app.schoolflow.diary` и `app.schoolflow.diary.session`) — OAuth 2.0 PKCE, двухслотовое хранилище токенов в `SecureDiaryTokenStore`, 13-состоянийная машина состояний, single-flight обновление токенов и координатор запросов.
+1. **Контур аккаунта SchoolFlow** (`app.schoolflow.auth`) — Google Credential Manager и логин/пароль SchoolFlow, обмен с сервером и шифрованное хранение токенов в `SecureTokenStore`.
+2. **Контур электронного дневника** (`app.schoolflow.diary` и `app.schoolflow.diary.session`) — OAuth 2.0 PKCE, двухслотовое хранилище токенов в `SecureDiaryTokenStore`, машина из 13 состояний, single-flight обновление токенов и координатор запросов.
 
-Контур дневника не смешивает свои токены с сессией аккаунта SchoolFlow и не пишет сырые токены в SQLite/Room или DataStore.
+Контур дневника не смешивает свои токены с сессией аккаунта SchoolFlow и не записывает сырые токены в SQLite/Room или DataStore.
 
 ## Компонентная схема
 
 ```mermaid
 flowchart LR
-    UI["Закрытый UI SchoolFlow"] --> CSM["CloudSessionManager"]
+    UI["UI SchoolFlow"] --> CSM["CloudSessionManager"]
     UI --> DOM["DiaryOAuthManager"]
 
     CSM --> GAM["GoogleAuthManager"]
@@ -112,7 +112,7 @@ stateDiagram-v2
 - Запись выполняется синхронно (`commit()`), а не через `apply()`.
 - `CloudSessionManager.validAccessToken` использует `refreshMutex` и запас 90 секунд до `accessTokenExpiresAtMs`; при HTTP `401` повторно проверяет, не заменил ли токен другой поток.
 
-### 2. Токены внешнего дневника (`SecureDiaryTokenStore` + `AtomicDualSlotTokenEngine`)
+### 2. Токены электронного дневника (`SecureDiaryTokenStore` + `AtomicDualSlotTokenEngine`)
 - Отдельные `SharedPreferences` `schoolflow_diary_tokens_v1` (`MODE_PRIVATE`) и отдельный ключ `schoolflow_diary_master_v1` (`AES/GCM/NoPadding`, 256 бит).
 - Каждая запись аккаунта хранится в двух слотах: `tok_<accountId>` (основной) и `tok_bak_<accountId>` (резервный).
 - Протокол `saveAtomic`:
@@ -131,8 +131,6 @@ stateDiagram-v2
 
 ## Очистка пользовательских данных
 
-В полном приложении SchoolFlow очистка разделена по контурам:
-
-- **Аккаунт SchoolFlow**: `CloudSessionManager.signOut(allDevices)` отправляет `POST /v1/auth/logout`, очищает `SecureTokenStore`, обнуляет профиль в памяти и очищает метаданные через `SessionMetadataStore` и `GoogleAuthManager.clearCredentialState`. `deleteAccount()` дополнительно отправляет `DELETE /v1/account`.
-- **Внешний дневник**: `DiarySyncCoordinator.deleteImportedPersonalData(accountId, removeAccount)` (закрытый код) удаляет связанные импортированные оценки, ДЗ, уроки, замены, периоды, каникулы, посещаемость, итоговые оценки и учебные материалы для указанного `accountId`, не затрагивая ручные записи пользователя.
-- **Сервисы раздела «Школа»**: репозитории `MealsRepository.clearForAccount` / `clearForOwner`, `OlympiadsRepository.clearForAccount` / `clearForOwner` и `WorkbookRepository.clearForAccount` (закрытый код) удаляют изолированные по `ownerKey|accountId` кеши и скачанные вложения электронных тетрадей с диска.
+- **Аккаунт SchoolFlow:** `CloudSessionManager.signOut(allDevices)` отправляет `POST /v1/auth/logout`, очищает `SecureTokenStore`, обнуляет профиль в памяти и очищает метаданные через `SessionMetadataStore` и `GoogleAuthManager.clearCredentialState`. `deleteAccount()` дополнительно отправляет `DELETE /v1/account`.
+- **Электронный дневник:** `DiarySyncCoordinator.deleteImportedPersonalData(accountId, removeAccount)` удаляет связанные импортированные оценки, ДЗ, уроки, замены, периоды, каникулы, посещаемость, итоговые оценки и учебные материалы для указанного `accountId`, не затрагивая ручные записи пользователя.
+- **Сервисы раздела «Школа»:** репозитории `MealsRepository.clearForAccount` / `clearForOwner`, `OlympiadsRepository.clearForAccount` / `clearForOwner` и `WorkbookRepository.clearForAccount` удаляют изолированные по `ownerKey|accountId` кеши и скачанные вложения электронных тетрадей с диска.
