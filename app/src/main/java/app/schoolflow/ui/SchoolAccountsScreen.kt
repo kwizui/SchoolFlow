@@ -349,7 +349,7 @@ internal fun SchoolAccountsScreen(
                         else if (tempUnavailable.isRateLimited) "Временное ограничение запросов МЭШ"
                         else "МЭШ временно недоступен",
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                         color = c.amber
                     )
                     Quiet("${tempUnavailable.reason} Сохранённые данные аккаунта доступны офлайн.")
@@ -432,7 +432,7 @@ internal fun SchoolAccountsScreen(
                     val cardBorder = if (isExpired) c.amber.copy(alpha = 0.7f) else c.accent.copy(alpha = 0.5f)
                     Panel(Modifier.border(1.dp, cardBorder, FlowShape.card)) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(acc.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(acc.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
                             val meta = listOf(acc.className, acc.schoolName).filter { it.isNotBlank() }.joinToString(" · ")
                             if (meta.isNotBlank()) Caption(meta)
                         }
@@ -502,7 +502,7 @@ internal fun SchoolAccountsScreen(
             item("mesh-connect") {
                 Panel {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("МЭШ", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text("МЭШ", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
                         Caption("Расписание, оценки и задания")
                     }
                     MainButton(label = "Войти через МЭШ") {
@@ -653,7 +653,7 @@ internal fun DiaryAuthStatusCard(
                 ) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = c.accent)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Вход в МЭШ", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = c.text)
+                        Text("Вход в МЭШ", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = c.text)
                         Caption("Завершите вход в открывшемся окне")
                     }
                 }
@@ -671,7 +671,7 @@ internal fun DiaryAuthStatusCard(
                     horizontalArrangement = Arrangement.spacedBy(FlowSpace.compact)
                 ) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = c.accent)
-                    Text("Подключение…", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = c.text)
+                    Text("Подключение…", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = c.text)
                 }
             }
         }
@@ -685,7 +685,7 @@ internal fun DiaryAuthStatusCard(
                 ) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = c.accent)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Загрузка данных…", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = c.text)
+                        Text("Загрузка данных…", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = c.text)
                         Caption(state.accountDisplayName)
                     }
                 }
@@ -694,7 +694,7 @@ internal fun DiaryAuthStatusCard(
 
         is DiaryAuthFlowState.Connected -> {
             Panel {
-                Text("Подключено", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = c.green)
+                Text("Подключено", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = c.green)
                 Quiet("${state.displayName} · уроков: ${state.outcome.lessonsImported}, оценок: ${state.outcome.gradesAdded}, заданий: ${state.outcome.homeworkAdded}.")
                 MainButton(label = "Готово", onClick = onContinueAfterConnected)
             }
@@ -702,7 +702,7 @@ internal fun DiaryAuthStatusCard(
 
         is DiaryAuthFlowState.SessionExpired -> {
             Panel {
-                Text("Сессия истекла", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = c.amber)
+                Text("Сессия истекла", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = c.amber)
                 Quiet("${state.accountDisplayName}. Войдите снова для обновления.")
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FlowSpace.small)) {
                     Box(Modifier.weight(1f)) {
@@ -717,7 +717,7 @@ internal fun DiaryAuthStatusCard(
 
         is DiaryAuthFlowState.AuthError -> {
             Panel {
-                Text("Ошибка входа", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = c.red)
+                Text("Ошибка входа", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = c.red)
                 Quiet(state.message)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FlowSpace.small)) {
                     if (state.retryable) {
@@ -734,7 +734,7 @@ internal fun DiaryAuthStatusCard(
 
         is DiaryAuthFlowState.OAuthNotConfigured -> {
             Panel {
-                Text("Ошибка входа", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = c.amber)
+                Text("Ошибка входа", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = c.amber)
                 Quiet(state.reason)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FlowSpace.small)) {
                     Box(Modifier.weight(1f)) {

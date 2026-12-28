@@ -37,10 +37,10 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
-// 2.1.11: strictly dark-green current-lesson palette (no glow, no shadow, no pulse).
-internal val CurrentLessonLine = Color(0xFF24543A)
-internal val CurrentLessonStatus = Color(0xFF4ADE80)
-internal val CurrentLessonTint = Color(0xFF4ADE80).copy(alpha = 0.05f)
+// Quiet Quartz: neutral 8% hairline border, elevated neutral surface, WCAG AA green text only (no green outline/wash).
+internal val CurrentLessonLine = amoledColors.line
+internal val CurrentLessonStatus = amoledColors.green
+internal val CurrentLessonTint = amoledColors.raised
 internal val CurrentLessonShape = RoundedCornerShape(14.dp)
 
 @Composable
@@ -326,15 +326,15 @@ private fun MeshLessonCard(
     Column(
         Modifier.fillMaxWidth()
             .clip(FlowShape.card)
-            .background(if (current) CurrentLessonTint else c.surface)
-            .then(if (current) Modifier.border(1.dp, CurrentLessonLine, FlowShape.card) else Modifier)
+            .background(if (current) c.raised else c.surface)
+            .border(0.75.dp, c.line, FlowShape.card)
             .padding(horizontal = FlowSpace.gutter, vertical = 14.dp).alpha(if (finished) .80f else 1f),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Column(Modifier.fillMaxWidth().journalClick(open), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Caption("${lesson.position} урок · ${minuteText(row.start)}–${minuteText(row.end)}")
-                if (current) Caption("Идёт сейчас", color = CurrentLessonStatus)
+                if (current) Caption("Идёт сейчас", color = c.green)
                 absence?.let { rec ->
                     val planned = rec.isPlanned || rec.status == app.schoolflow.diary.AttendanceStatus.PLANNED.name
                     val badgeColor = if (planned) c.amber else c.red
@@ -342,11 +342,7 @@ private fun MeshLessonCard(
                         text = if (planned) "Н · План" else "Н",
                         color = badgeColor,
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(badgeColor.copy(alpha = 0.16f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                        fontWeight = FontWeight.Medium
                     )
                 }
                 Spacer(Modifier.weight(1f))
@@ -356,7 +352,7 @@ private fun MeshLessonCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 subject?.let { JournalSubjectMark(it, 26.dp, muted = finished) }
                 Text(subject?.name ?: "Урок", Modifier.weight(1f), color = contentTint,
-                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
             }
             if (!hideUnconfirmedTeacher && lesson.teacher.isNotBlank()) Caption(lesson.teacher)
             if (lesson.replaced || lesson.replacementNote.isNotBlank()) Caption(lesson.replacementNote.ifBlank { "Замена" })

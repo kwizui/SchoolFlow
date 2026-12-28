@@ -177,15 +177,12 @@ class WidgetCustomizationTest {
         assertEquals(72, glassDay.alpha(WidgetInk.BACKGROUND))
         assertEquals(0, glassDay.alpha(WidgetInk.CURRENT_CARD))
         assertEquals(0, glassDay.alpha(WidgetInk.TIMER_CARD))
-        assertEquals(16, glassDay.geometry.radius)
+        assertEquals(24, glassDay.geometry.radius)
         assertEquals(8, glassDay.geometry.innerRadius)
         assertEquals(0, glassDay.geometry.shadow)
 
-        val timerArgb = WidgetInk.TIMER.base
-        val r = (timerArgb ushr 16) and 0xFF
-        val g = (timerArgb ushr 8) and 0xFF
-        val b = timerArgb and 0xFF
-        assertTrue(g > r && g > b)
+        // Quiet Quartz minimalist premium palette eliminates neon green default countdown.
+        assertEquals(0xFFECEEF2.toInt(), WidgetInk.TIMER.base)
 
         assertTrue(glassDay.availableTextSp(210f, 235f, 1.0f) > glassDay.availableTextSp(210f, 106f, 1.0f))
         assertTrue(glassDay.availableTextSp(55f, 55f, 1.0f) <= 14f)
@@ -310,7 +307,7 @@ class WidgetCustomizationTest {
         assertEquals(16, migrated.style(7)?.geometry?.radius)
         assertEquals(GlowColorSource.TEXT, migrated.style(7)?.glow?.colorSource)
         assertEquals(14, migrated.style(7)?.progress?.radius)
-        assertEquals(6, migrated.style(7)?.progress?.height)
+        assertEquals(2, migrated.style(7)?.progress?.height)
     }
 
     @Test fun glowPresetsColorSourcesAndAllTargetsPersistCleanly() {
@@ -348,14 +345,14 @@ class WidgetCustomizationTest {
         glow = glow.withCustomMetrics(newIntensity = 73, newRadius = 5, newOpacity = 66)
         assertEquals(GlowPreset.CUSTOM, GlowPreset.match(glow))
 
-        // Pill-shaped progress default & v4->v5 migration
+        // Pill-shaped hairline progress default & v4->v5 migration
         val defaultProgress = WidgetStyle().progress
         assertEquals(14, defaultProgress.radius)
-        assertEquals(6, defaultProgress.height)
+        assertEquals(2, defaultProgress.height)
         val v4LibraryJson = """{"version":4,"legacyRead":true,"default":{"preset":"AMOLED","progress":{"radius":0,"height":5}}}"""
         val upgradedV5 = WidgetStyleFormat.library(v4LibraryJson).default
         assertEquals(14, upgradedV5?.progress?.radius)
-        assertEquals(6, upgradedV5?.progress?.height)
+        assertEquals(2, upgradedV5?.progress?.height)
 
         val allGlow = glow.applyToAll().copy(colorSource = GlowColorSource.DYNAMIC_TIMER)
         assertEquals(GlowTarget.entries.toSet(), allGlow.effectiveTargets())

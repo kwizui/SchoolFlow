@@ -67,9 +67,9 @@ class Release27FeaturesTest {
 
     @Test
     fun versionIs27AlphaBuild90() {
-        val expected = if (BuildConfig.IS_DEVELOPER_EDITION) "2.9.0-beta-dev" else "2.9.0-beta"
+        val expected = if (BuildConfig.IS_DEVELOPER_EDITION) "2.9.2-beta-dev" else "2.9.2-beta"
         assertEquals(expected, BuildConfig.VERSION_NAME)
-        assertEquals(93, BuildConfig.VERSION_CODE)
+        assertEquals(95, BuildConfig.VERSION_CODE)
     }
 
     @Test

@@ -293,11 +293,11 @@ fun LessonRow(data: SchoolData, row: TimedLesson, active: Boolean, past: Boolean
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(min = 52.dp)) {
-                NumberText(minuteText(row.start), 15, color = if (active) Color(StudyTimeTone.ACTIVE.color(onLight = c.isLight)) else if (past) c.secondary else c.text)
+                NumberText(minuteText(row.start), 15, color = if (active) c.text else if (past) c.tertiary else c.text)
                 Caption(minuteText(row.end))
                 Caption(copyText(R.string.copy_min_2, row.duration))
             }
-            Box(Modifier.size(FlowSpace.tiny).background(if (active) Color(StudyTimeTone.ACTIVE.color(onLight = c.isLight)) else c.line, CircleShape))
+            Box(Modifier.size(FlowSpace.tiny).background(if (active) c.green else c.line, CircleShape))
             val subject = data.subject(row.lesson.subjectId)
             if (subject != null) {
                 if (past) SubjectIcon(subject.icon, c.secondary, Modifier.size(28.dp))

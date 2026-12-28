@@ -41,7 +41,7 @@ from typing import Any
 BASE_DIR = Path(__file__).resolve().parent
 
 
-SERVER_VERSION = "2.9.0-beta"
+SERVER_VERSION = "2.9.2-beta"
 
 CDZ_TASK_KINDS = frozenset({"cdz", "cdz_solve", "cdz_recheck", "cdz_hint"})
 DEFAULT_CDZ_SYSTEM_PROMPT = (

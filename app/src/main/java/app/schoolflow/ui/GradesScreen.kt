@@ -202,7 +202,7 @@ internal fun GradesScreen(
                     val date = LocalDate.ofEpochDay(day)
                     item("date-$day") {
                         JournalDayCard(
-                            date.format(DateTimeFormatter.ofPattern("d MMMM", ru)).uppercase(ru),
+                            date.format(DateTimeFormatter.ofPattern("d MMMM", ru)),
                             date.format(DateTimeFormatter.ofPattern("EEEE", ru)), data, rows
                         ) { openGrade(it.id) }
                     }
@@ -212,11 +212,12 @@ internal fun GradesScreen(
                 }
             } else {
                 item("period-filter") {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                         if (period != null) {
                             if (periods.size > 1) {
                                 Box {
@@ -273,6 +274,14 @@ internal fun GradesScreen(
                             }
                         }
                     }
+                        period?.let { active ->
+                            val start = active.startDay.dateOrNull()
+                            val end = active.endDay.dateOrNull()
+                            if (start != null && end != null) {
+                                Caption("${dateShort(start)} – ${dateShort(end)}", Modifier.padding(top = 6.dp, start = 4.dp))
+                            }
+                        }
+                    }
                 }
                 if (periodsLoading) {
                     item("periods-loading") {
@@ -286,7 +295,7 @@ internal fun GradesScreen(
                 } else {
                     if (sortedSubjects.isEmpty()) item("subject-empty") { JournalMessage("Предметы появятся после синхронизации дневника") }
                     items(sortedSubjects, key = { "subject-${period?.id.orEmpty()}-${it.group.primaryId}" }) { entry ->
-                        JournalSubjectRow(data.subject(entry.group.primaryId), entry.group.displayName, period, entry.stats) {
+                        JournalSubjectRow(data.subject(entry.group.primaryId), entry.group.displayName, entry.stats) {
                             openSubjectDetail(entry.group.primaryId, period?.id)
                         }
                     }
@@ -307,7 +316,7 @@ internal fun GradesScreen(
 @Composable
 private fun JournalDayCard(title: String, weekday: String?, data: SchoolData, grades: List<GradeEntity>, inspect: (GradeEntity) -> Unit) {
     JournalPanel {
-        Text(title, color = JournalText, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+        Text(title, color = JournalText, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
         weekday?.let { Text(it, color = JournalMuted, style = MaterialTheme.typography.bodySmall) }
         Spacer(Modifier.height(6.dp))
         grades.forEachIndexed { index, grade ->
@@ -332,15 +341,12 @@ private fun JournalDayCard(title: String, weekday: String?, data: SchoolData, gr
 }
 
 @Composable
-private fun JournalSubjectRow(subject: SubjectEntity?, name: String, period: AcademicPeriodEntity?, stats: JournalStats, open: () -> Unit) {
+private fun JournalSubjectRow(subject: SubjectEntity?, name: String, stats: JournalStats, open: () -> Unit) {
     JournalPanel(open = open) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             subject?.let { JournalSubjectMark(it, size = 28.dp) }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(name, color = JournalText, style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (period != null) JournalPeriodLabel(period)
-            }
+            Text(name, Modifier.weight(1f), color = JournalText, style = MaterialTheme.typography.titleMedium,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
             JournalAverage(stats, showChange = true)
         }
         JournalProgress(stats)

@@ -141,7 +141,7 @@ class V18Application:
         clock: Any = time.time,
         handle_admin_dev_keys: bool = True,
         media_dir: Path | None = None,
-        server_version: str = "2.9.0-beta",
+        server_version: str = "2.9.2-beta",
     ) -> None:
         self.server_version = server_version
         self.db = DatabaseService(database_url=database_url, sqlite_path=sqlite_path)

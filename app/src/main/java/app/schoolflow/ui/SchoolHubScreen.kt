@@ -148,8 +148,8 @@ internal fun SchoolHubScreen(
     onRetryRating: () -> Unit = {}
 ) {
     val c = LocalFlow.current
-    val trophyAccent = if (c.isLight) Color(0xFFB7791F) else Color(0xFFF5B942)
-    val nutritionAccent = if (c.isLight) Color(0xFFC05621) else Color(0xFFFF9F0A)
+    val trophyAccent = c.amber
+    val nutritionAccent = c.amber
     val notebookAccent = c.accent
 
     Column(
@@ -256,7 +256,7 @@ internal fun SchoolHubScreen(
                             "Подключите МЭШ",
                             color = c.text,
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.Medium
                         )
                         Caption(
                             "Чтобы видеть посещаемость, рейтинг, питание, электронные тетради и олимпиады, подключите школьный аккаунт.",
@@ -295,7 +295,7 @@ private fun SchoolAttendanceCard(
                 modifier = Modifier.weight(1f),
                 color = c.text,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.Medium
             )
             Caption(summary.dateLabel, color = c.secondary)
         }
@@ -334,7 +334,7 @@ private fun SchoolAttendanceCard(
             Text(
                 text = summary.plannedAbsencesText,
                 color = c.text,
-                style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+                style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
             )
         }
 
@@ -387,7 +387,7 @@ private fun AttendanceTimeColumn(
             color = valueColor,
             style = TextStyle(
                 fontSize = if (value == "В школе") 16.sp else 20.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
                 fontFeatureSettings = "tnum"
             ),
             maxLines = 1,
@@ -429,7 +429,7 @@ private fun CompactClassRatingCard(
                 modifier = Modifier.weight(1f),
                 color = c.text,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.Medium
             )
             FlowIcon(Glyph.NEXT, c.secondary, Modifier.size(18.dp))
         }
@@ -517,7 +517,7 @@ private fun CompactRatingRowItem(row: ClassRatingRow) {
             text = rankText,
             modifier = Modifier.width(24.dp),
             color = if (row.containsMe) c.accent else c.secondary,
-            style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+            style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
             textAlign = TextAlign.Center
         )
         Box(
@@ -530,7 +530,7 @@ private fun CompactRatingRowItem(row: ClassRatingRow) {
             Text(
                 text = initials,
                 color = if (row.containsMe) c.accent else c.text,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                 maxLines = 1
             )
         }
@@ -539,7 +539,7 @@ private fun CompactRatingRowItem(row: ClassRatingRow) {
                 text = row.title,
                 color = c.text,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (row.containsMe) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (row.containsMe) FontWeight.Medium else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -550,7 +550,7 @@ private fun CompactRatingRowItem(row: ClassRatingRow) {
         Text(
             text = scoreText,
             color = if (row.containsMe) c.accent else c.text,
-            style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+            style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
         )
     }
 }

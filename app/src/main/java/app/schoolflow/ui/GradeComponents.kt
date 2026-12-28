@@ -84,7 +84,7 @@ fun GradeBadge(
     weight: Double? = null,
     visualSize: Dp = 40.dp,
     fontSizeSp: Int = 18,
-    cornerRadius: Dp = 10.dp,
+    cornerRadius: Dp = 8.dp,
     muted: Boolean = false,
     fillMaxParent: Boolean = false,
     badgeDotColor: Color? = null,
@@ -121,7 +121,7 @@ fun GradeBadge(
                 ).padding(bottom = if (weightLabel != null && visualSize >= 36.dp) 5.dp else 0.dp),
                 color = fg,
                 style = TextStyle(
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Medium,
                     fontSize = resolvedFontSize.sp,
                     lineHeight = (resolvedFontSize + 2).sp,
                     fontFeatureSettings = "tnum"
@@ -268,14 +268,14 @@ fun AverageScoreBadge(
             .widthIn(min = 52.dp)
             .clip(CircleShape)
             .background(bg)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
             color = fg,
             style = TextStyle(
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
                 fontSize = 14.sp,
                 lineHeight = 18.sp,
                 fontFeatureSettings = "tnum"

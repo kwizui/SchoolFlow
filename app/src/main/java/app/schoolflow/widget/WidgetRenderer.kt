@@ -70,7 +70,9 @@ internal class WidgetRenderer(
     private val custom: StyledWidgetRenderer = StyledWidgetRenderer(context)
 ) {
     private val manager = AppWidgetManager.getInstance(context)
-    private val badges = LruCache<Pair<String, Int>, Bitmap>(48)
+    private val badges = object : LruCache<Pair<String, Int>, Bitmap>(512 * 1024) {
+        override fun sizeOf(key: Pair<String, Int>, value: Bitmap) = value.allocationByteCount
+    }
     private val lastFingerprints = ConcurrentHashMap<Int, Int>()
     private val accent = context.getColor(R.color.schoolflow_accent)
     private val green = context.getColor(R.color.schoolflow_green)
@@ -141,6 +143,7 @@ internal class WidgetRenderer(
         h = 31 * h + cfg.screenWidthDp
         h = 31 * h + (cfg.locales.takeIf { !it.isEmpty }?.get(0)?.hashCode() ?: 0)
         h = 31 * h + day.date.hashCode()
+        h = 31 * h + day.now.zone.id.hashCode()
         h = 31 * h + day.phase.hashCode()
         h = 31 * h + day.configured.hashCode()
         h = 31 * h + (day.current?.lesson?.id?.hashCode() ?: 0)
@@ -481,6 +484,7 @@ internal class WidgetRenderer(
         }
         if (action == MainActivity.ACTION_WIDGETS) intent.data =
             Uri.Builder().scheme("schoolflow").authority("widget-style").appendPath(id.toString()).build()
-        return PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val reqCode = ((id * 31) + action.hashCode()) and 0x7FFFFFFF
+        return PendingIntent.getActivity(context, reqCode, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 }

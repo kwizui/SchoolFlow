@@ -41,19 +41,19 @@ internal enum class WidgetField(val label: String) {
 
 @Serializable
 internal enum class WidgetInk(val label: String, val base: Int) {
-    BACKGROUND("Фон", 0xFF000000.toInt()), CARD("Внутренние карточки", 0xFF15161A.toInt()),
-    BORDER("Граница", 0xFF2C3037.toInt()), PRIMARY("Основной текст", 0xFFF5F5F5.toInt()),
-    SECONDARY("Второстепенный текст", 0xFFA8ABB2.toInt()),
-    SUBJECT("Предмет", 0xFFF5F5F5.toInt()), TIME("Время урока", 0xFFB7BAC2.toInt()),
-    ROOM("Кабинет", 0xFFB7BAC2.toInt()), TIMER("Таймер", 0xFF30D158.toInt()),
-    NEXT("Следующий урок", 0xFFDCE6F9.toInt()), ICON("Иконка", 0xFF0A84FF.toInt()),
-    ICON_BACKGROUND("Фон иконки", 0xFF152438.toInt()), DIVIDER("Разделитель", 0xFF2C3037.toInt()),
-    PROGRESS("Прогресс", 0xFF0A84FF.toInt()), TRACK("Фон прогресса", 0xFF292C33.toInt()),
-    WARNING("Предупреждения", 0xFFFF7B75.toInt()), COMPLETED("Завершённый урок", 0xFF969AA3.toInt()),
-    ACTIVE("Активный урок", 0xFF74BBFF.toInt()), FUTURE("Будущий урок", 0xFFF5F5F5.toInt()),
-    BREAK("Перемена", 0xFF76DCC3.toInt()), ACCENT("Акцент", 0xFF0A84FF.toInt()),
-    CURRENT_CARD("Фон текущего урока", 0xFF141922.toInt()), NEXT_CARD("Фон следующего урока", 0xFF171A22.toInt()),
-    TIMER_CARD("Фон отсчёта", 0xFF152233.toInt()), SHADOW("Тень", 0xFF000000.toInt())
+    BACKGROUND("Фон", 0xFF000000.toInt()), CARD("Внутренние карточки", 0x0FFFFFFF),
+    BORDER("Граница", 0x14FFFFFF), PRIMARY("Основной текст", 0xFFECEEF2.toInt()),
+    SECONDARY("Второстепенный текст", 0xFF989CA6.toInt()),
+    SUBJECT("Предмет", 0xFFECEEF2.toInt()), TIME("Время урока", 0xFF989CA6.toInt()),
+    ROOM("Кабинет", 0xFF989CA6.toInt()), TIMER("Таймер", 0xFFECEEF2.toInt()),
+    NEXT("Следующий урок", 0xFFECEEF2.toInt()), ICON("Иконка", 0xFFECEEF2.toInt()),
+    ICON_BACKGROUND("Фон иконки", 0x14FFFFFF), DIVIDER("Разделитель", 0x14FFFFFF),
+    PROGRESS("Прогресс", 0xFFECEEF2.toInt()), TRACK("Фон прогресса", 0x18FFFFFF),
+    WARNING("Предупреждения", 0xFFE88D87.toInt()), COMPLETED("Завершённый урок", 0xFF828794.toInt()),
+    ACTIVE("Активный урок", 0xFFECEEF2.toInt()), FUTURE("Будущий урок", 0xFF989CA6.toInt()),
+    BREAK("Перемена", 0xFFD4A24C.toInt()), ACCENT("Акцент", 0xFFECEEF2.toInt()),
+    CURRENT_CARD("Фон текущего урока", 0x0FFFFFFF), NEXT_CARD("Фон следующего урока", 0x0FFFFFFF),
+    TIMER_CARD("Фон отсчёта", 0x0FFFFFFF), SHADOW("Тень", 0xFF000000.toInt())
 }
 
 @Serializable
@@ -216,8 +216,8 @@ internal enum class CornerPreset(val label: String, val radius: Int) {
 
 @Serializable
 internal data class WidgetGeometry(
-    val radius: Int = 16, val innerRadius: Int = 8, val border: Int = 0, val divider: Int = 1,
-    val horizontal: Int = 10, val vertical: Int = 7, val gap: Int = 3, val inner: Int = 3, val shadow: Int = 0,
+    val radius: Int = 24, val innerRadius: Int = 8, val border: Int = 1, val divider: Int = 1,
+    val horizontal: Int = 16, val vertical: Int = 16, val gap: Int = 4, val inner: Int = 4, val shadow: Int = 0,
     val marginHorizontal: Int = 0, val marginVertical: Int = 0
 ) {
     fun outerMargin(size: Float, requested: Int): Int = minOf(requested, (size * .10f).toInt())
@@ -256,7 +256,7 @@ internal enum class ProgressMode(val label: String) {
 
 @Serializable
 internal data class WidgetProgress(
-    val mode: ProgressMode = ProgressMode.BAR, val height: Int = 6, val width: Int = 100,
+    val mode: ProgressMode = ProgressMode.BAR, val height: Int = 2, val width: Int = 100,
     val radius: Int = 14, val segments: Int = 8, val spacing: Int = 2,
     val reverse: Boolean = false, val decreasing: Boolean = false, val percent: Boolean = false,
     val elapsed: Boolean = false, val remaining: Boolean = false, val align: WidgetAlign = WidgetAlign.START
@@ -562,7 +562,10 @@ internal data class WidgetStyle(
         val resolved = typography[role] ?: TextStyle(
             role.sp,
             font = font,
-            weight = if (role in setOf(WidgetText.SUBJECT, WidgetText.TIMER, WidgetText.GRADE)) WidgetWeight.BOLD else WidgetWeight.REGULAR
+            weight = when (role) {
+                WidgetText.SUBJECT, WidgetText.NEXT -> WidgetWeight.MEDIUM
+                else -> WidgetWeight.REGULAR
+            }
         )
         // Preserve per-element independent font when explicitly customized; otherwise follow widget-level font.
         return if (resolved.customFontOverride || resolved.font == font) resolved else resolved.copy(font = font)
@@ -752,12 +755,30 @@ internal data class WidgetStyle(
             TimerFormat.UNTIL_SHORT, TimerFormat.MINUTES, TimerFormat.DIGITAL, TimerFormat.UNITS,
             TimerFormat.ELAPSED_PERCENT, TimerFormat.REMAINING_PERCENT, TimerFormat.CUSTOM, TimerFormat.BOTH)
         fun forKind(kind: WidgetKind): WidgetStyle = when (kind) {
-            WidgetKind.SMALL -> WidgetStyle().template(WidgetTemplate.INFO)
-            WidgetKind.STRIP -> WidgetStyle(scale = 87, geometry = WidgetGeometry(vertical = 3)).template(WidgetTemplate.COMPACT)
-            WidgetKind.WIDE -> WidgetStyle().template(WidgetTemplate.DUO)
-            WidgetKind.DAY -> WidgetStyle(rows = 12).template(WidgetTemplate.TABLE)
-            WidgetKind.GRADES -> WidgetStyle(scale = 90, geometry = WidgetGeometry(vertical = 3),
-                behavior = WidgetBehavior(tap = WidgetAction.GRADES)).template(WidgetTemplate.GRADES)
+            WidgetKind.SMALL -> WidgetStyle(
+                geometry = WidgetGeometry(radius = 24, innerRadius = 8, border = 1, horizontal = 16, vertical = 16, gap = 4),
+                timer = WidgetTimer(liveLabel = false)
+            ).template(WidgetTemplate.INFO)
+            WidgetKind.STRIP -> WidgetStyle(
+                scale = 92,
+                geometry = WidgetGeometry(radius = 20, innerRadius = 8, border = 1, horizontal = 16, vertical = 8, gap = 4),
+                timer = WidgetTimer(liveLabel = false)
+            ).template(WidgetTemplate.COMPACT)
+            WidgetKind.WIDE -> WidgetStyle(
+                geometry = WidgetGeometry(radius = 24, innerRadius = 8, border = 1, horizontal = 16, vertical = 16, gap = 4),
+                timer = WidgetTimer(liveLabel = false)
+            ).template(WidgetTemplate.DUO)
+            WidgetKind.DAY -> WidgetStyle(
+                rows = 12,
+                geometry = WidgetGeometry(radius = 24, innerRadius = 8, border = 1, horizontal = 16, vertical = 16, gap = 4),
+                timer = WidgetTimer(liveLabel = false)
+            ).template(WidgetTemplate.TABLE)
+            WidgetKind.GRADES -> WidgetStyle(
+                scale = 95,
+                geometry = WidgetGeometry(radius = 20, innerRadius = 8, border = 1, horizontal = 16, vertical = 8, gap = 4),
+                timer = WidgetTimer(liveLabel = false),
+                behavior = WidgetBehavior(tap = WidgetAction.GRADES)
+            ).template(WidgetTemplate.GRADES)
         }
     }
 }

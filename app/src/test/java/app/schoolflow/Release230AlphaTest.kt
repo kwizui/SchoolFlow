@@ -15,8 +15,8 @@ class Release230AlphaTest {
 
     @Test
     fun versionAndFeatureFlagsMatch230Alpha() {
-        assertEquals(93, BuildConfig.VERSION_CODE)
-        val expected = if (BuildConfig.IS_DEVELOPER_EDITION) "2.9.0-beta-dev" else "2.9.0-beta"
+        assertEquals(95, BuildConfig.VERSION_CODE)
+        val expected = if (BuildConfig.IS_DEVELOPER_EDITION) "2.9.2-beta-dev" else "2.9.2-beta"
         assertEquals(expected, BuildConfig.VERSION_NAME)
         assertTrue(DigitalEducationFlags.NATIVE_RUNNER_ENABLED)
         assertTrue(DigitalEducationFlags.AI_HINTS_ENABLED)

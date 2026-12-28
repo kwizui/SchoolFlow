@@ -50,7 +50,7 @@ internal fun MealsScreen(
     val haptics = LocalHaptics.current
     val snapshot = state.snapshot
     val selectedDate = state.selectedDate
-    val orangeAccent = if (c.isLight) Color(0xFFC05621) else Color(0xFFFF9F0A)
+    val orangeAccent = c.amber
 
     Column(
         Modifier
@@ -370,7 +370,7 @@ private fun MealsTopBar(
                 title,
                 color = JournalText,
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -390,7 +390,7 @@ private fun MealsTopBar(
                     formatRubles(balanceRub),
                     color = JournalText,
                     style = TextStyle(
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                         fontSize = 18.sp,
                         fontFeatureSettings = "tnum"
                     ),
@@ -445,7 +445,7 @@ private fun MealsWeekCalendar(
                         .springClickable(pressedScale = 0.95f) { onSelectDate(today) }
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
-                    Text("Сегодня", color = accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                    Text("Сегодня", color = accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium)
                 }
             }
             ActionIcon(Glyph.NEXT, "Следующая неделя") { onSelectDate(selectedDate.plusWeeks(1)) }
@@ -488,7 +488,7 @@ private fun MealsWeekCalendar(
                         day.dayOfMonth.toString(),
                         style = TextStyle(
                             fontSize = 14.sp,
-                            fontWeight = if (active || isToday) FontWeight.SemiBold else FontWeight.Medium,
+                            fontWeight = if (active || isToday) FontWeight.Medium else FontWeight.Medium,
                             fontFeatureSettings = "tnum"
                         ),
                         color = when {
@@ -536,7 +536,7 @@ private fun CanteenDayCard(
             ) {
                 FlowIcon(Glyph.CUTLERY, accent, Modifier.size(16.dp))
             }
-            Text("Столовая", Modifier.weight(1f), color = JournalText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("Столовая", Modifier.weight(1f), color = JournalText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
         }
 
         when {
@@ -571,7 +571,7 @@ private fun CanteenDayCard(
                                 Text(
                                     formatRubles(pre.priceRub),
                                     color = JournalText,
-                                    style = TextStyle(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+                                    style = TextStyle(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
                                 )
                             }
                         }
@@ -630,7 +630,7 @@ private fun CanteenMealRow(meal: MealTransaction) {
                     else -> if (meal.amountRub > 0.0) formatRubles(meal.amountRub) else "—"
                 },
                 color = if (meal.kind == MealTransactionKind.PREFERENTIAL) c.green else JournalText,
-                style = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 14.sp, fontFeatureSettings = "tnum")
+                style = TextStyle(fontWeight = FontWeight.Medium, fontSize = 14.sp, fontFeatureSettings = "tnum")
             )
         }
         AnimatedVisibility(visible = expanded && hasItems) {
@@ -684,7 +684,7 @@ private fun BuffetDayCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("Буфет", Modifier.weight(1f), color = JournalText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("Буфет", Modifier.weight(1f), color = JournalText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
             Caption(
                 if (dailyLimitRub != null && dailyLimitRub > 0.0) "Лимит: ${formatRubles(dailyLimitRub)}" else "Нет лимита",
                 color = JournalMuted
@@ -713,7 +713,7 @@ private fun BuffetDayCard(
                     Text(
                         formatRubles(totalSpent),
                         color = accent,
-                        style = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, fontFeatureSettings = "tnum")
+                        style = TextStyle(fontWeight = FontWeight.Medium, fontSize = 15.sp, fontFeatureSettings = "tnum")
                     )
                 }
             }
@@ -797,7 +797,7 @@ private fun MealComplexCard(
                     complex.mealType,
                     color = accent,
                     style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.Medium
                 )
                 if (!complex.title.equals(complex.mealType, ignoreCase = true)) {
                     Text(
@@ -813,7 +813,7 @@ private fun MealComplexCard(
                         Text(
                             formatRubles(it),
                             color = JournalText,
-                            style = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp, fontFeatureSettings = "tnum")
+                            style = TextStyle(fontWeight = FontWeight.Medium, fontSize = 16.sp, fontFeatureSettings = "tnum")
                         )
                     }
                 }
@@ -829,7 +829,7 @@ private fun MealComplexCard(
                                 dishesCountLabel(complex.dishCount),
                                 color = c.green,
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.Medium
                             )
                         }
                     }

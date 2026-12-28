@@ -28,8 +28,8 @@ android {
         applicationId = "app.schoolflow"
         minSdk = 28
         targetSdk = 37
-        versionCode = 93
-        versionName = "2.9.0-beta"
+        versionCode = 95
+        versionName = "2.9.2-beta"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val gitCommit = runCatching {
             val proc = ProcessBuilder("git", "rev-parse", "--short", "HEAD")

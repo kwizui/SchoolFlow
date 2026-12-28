@@ -3,9 +3,10 @@
     <color name="schoolflow_surface">#0A0A0A</color>
     <color name="schoolflow_accent">#0A84FF</color>
     <color name="schoolflow_green">#30D158</color>
-    <color name="schoolflow_text">#F5F5F5</color>
-    <color name="schoolflow_secondary">#999999</color>
-    <color name="widget_track">#252529</color>
-    <color name="widget_current_row">#101D2D</color>
-    <color name="widget_complete">#9A9AA3</color>
+    <color name="schoolflow_text">#ECEEF2</color>
+    <color name="schoolflow_secondary">#989CA6</color>
+    <color name="widget_track">#26282E</color>
+    <color name="widget_current_row">#17191E</color>
+    <color name="widget_complete">#747985</color>
+    <color name="widget_quiet_edge">#14FFFFFF</color>
 </resources>

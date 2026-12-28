@@ -204,7 +204,7 @@ fun DelayedSubmitSheet(
             Text(
                 text = "Установить отлегу?",
                 style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
                 color = Color.White,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
@@ -348,7 +348,7 @@ fun DelayedSubmitSheet(
                     Text(
                         text = "Установить отлегу",
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                         color = primaryFg
                     )
                 }

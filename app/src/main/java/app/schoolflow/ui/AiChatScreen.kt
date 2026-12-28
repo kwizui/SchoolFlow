@@ -1269,7 +1269,7 @@ private fun InlineMarkdownText(line: String) {
                     line.startsWith("**", i) -> {
                         val end = line.indexOf("**", i + 2)
                         if (end > i + 2) {
-                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(line.substring(i + 2, end)) }
+                            withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append(line.substring(i + 2, end)) }
                             i = end + 2
                         } else {
                             append(line[i]); i++

@@ -109,7 +109,9 @@ fun Section(label: String, details: String? = null, action: @Composable RowScope
 fun Panel(modifier: Modifier = Modifier, hero: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val c = LocalFlow.current
     Column(
-        modifier.fillMaxWidth().clip(FlowShape.card).background(if (hero) c.raised else c.surface)
+        modifier.fillMaxWidth().clip(FlowShape.card)
+            .background(if (hero) c.raised else c.surface)
+            .border(0.75.dp, c.line, FlowShape.card)
             .padding(FlowSpace.gutter),
         verticalArrangement = Arrangement.spacedBy(FlowSpace.small), content = content
     )
@@ -207,8 +209,8 @@ fun Caption(text: String, modifier: Modifier = Modifier, color: Color = LocalFlo
 
 @Composable
 fun NumberText(text: String, size: Int, modifier: Modifier = Modifier, color: Color = LocalFlow.current.text) {
-    Text(text, modifier, color = color, style = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = size.sp,
-        lineHeight = (size + 5).sp, letterSpacing = (-size / 30f).sp, fontFeatureSettings = "tnum"))
+    Text(text, modifier, color = color, style = TextStyle(fontWeight = FontWeight.Normal, fontSize = size.sp,
+        lineHeight = (size + 4).sp, letterSpacing = (-size / 40f).sp, fontFeatureSettings = "tnum"))
 }
 
 @Composable
@@ -265,7 +267,7 @@ fun <T> SelectField(label: String, options: List<T>, selected: T?, title: @Compo
     Box(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = FlowSpace.row).clip(shape).background(c.recessed)
-                .border(1.dp, c.fieldOutline, shape)
+                .border(0.75.dp, c.fieldOutline, shape)
                 .clickable(enabled = options.isNotEmpty(), role = Role.Button) { open = true }.padding(horizontal = FlowSpace.compact, vertical = FlowSpace.small),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -290,7 +292,7 @@ fun DayField(label: String, day: LocalDate?, onPick: (LocalDate) -> Unit) {
     val shape = FlowShape.control
     val c = LocalFlow.current
     Row(Modifier.fillMaxWidth().heightIn(min = FlowSpace.row).clip(shape).background(c.recessed)
-        .border(1.dp, c.fieldOutline, shape)
+        .border(0.75.dp, c.fieldOutline, shape)
         .clickable(role = Role.Button) { open = true }.padding(horizontal = FlowSpace.compact, vertical = FlowSpace.small),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -402,7 +404,7 @@ fun Confirm(title: String, text: String, positive: String, dismiss: () -> Unit, 
 @Composable
 fun Progress(progress: Float, color: Color = LocalFlow.current.accent, modifier: Modifier = Modifier) {
     val c = LocalFlow.current
-    Box(modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(c.line)) {
+    Box(modifier.fillMaxWidth().height(2.dp).clip(CircleShape).background(c.line)) {
         Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(color, CircleShape))
     }
 }
@@ -439,7 +441,7 @@ fun Sparkline(samples: List<Double>, modifier: Modifier = Modifier, height: Int 
 
 @Composable
 fun GradeMark(value: Int, modifier: Modifier = Modifier) {
-    GradeBadge(displayText = value.toString(), numericValue = value, modifier = modifier, visualSize = 32.dp, fontSizeSp = 15, cornerRadius = 9.dp)
+    GradeBadge(displayText = value.toString(), numericValue = value, modifier = modifier, visualSize = 32.dp, fontSizeSp = 15, cornerRadius = 8.dp)
 }
 
 @Composable

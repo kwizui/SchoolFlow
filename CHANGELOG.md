@@ -1,5 +1,32 @@
 # История изменений SchoolFlow
 
+## 2.9.2 Beta — Quiet Quartz виджеты, полный anti-slop редизайн и оптимизация
+
+Сборка 95, Standard Edition и сервер (`SERVER_VERSION = "2.9.2-beta"`, полная синхронизация версий клиента и бэкенда). Техническое и дизайн-обновление в рамках Beta без новых пользовательских функций.
+
+### Виджеты (Quiet Quartz) и энергопотребление
+- Исправлен критический пропуск в `res/xml-v31/widget_*_info.xml`: на всех 5 виджетах (`day`, `wide`, `small`, `strip`, `grades`) установлено `android:updatePeriodMillis="0"` вместо `1800000` (подтверждено внутри бинарного release APK и через `dumpsys appwidget`).
+- Внедрён продакшен-рендерер `QuietQuartzWidgetRenderer.kt` (+15 компактных макетов `res/layout/qq_*.xml`) для пресетов по умолчанию (`AMOLED`, `TRANSPARENT`, `TRANSPARENT_DARK`, `TRANSPARENT_LIGHT`, `SNOW`) с полным сохранением пользовательских тем, glow, Liquid Glass и AI-кастомизатора.
+- Чистый `#000000`, концентрические скругления (`24dp` / `8dp`, `20dp` на 4×1 полосах), спокойная типографика `Inter 400/500`, живой Android `Chronometer` с `tnum` (без `WakeLock` и фоновых сервисов; при `allowLive = false` отображает `X мин`), нулевое дублирование активного урока и видимость всех 7 уроков на `DAY 4×4`.
+- Обновлены `WidgetStyle.kt`, `WidgetPalette.kt`, `WidgetDimensions.kt`, `WidgetPreferences.kt` (миграция v4 → v5: `height = 2, radius = 14`), `WidgetRenderer.kt` (байтовый `LruCache` для бейджей, `zone.id` в `renderFingerprint`, уникальный `requestCode` в `PendingIntent`).
+- В `StyledWidgetRenderer.kt` добавлены байтовые `LruCache` для `clockHalos` (512 КБ), `progressBitmaps` (512 КБ) и `badges` (1 МБ) с очисткой в `clearCaches()`/`trimCaches()`.
+- Создана debug-only система предпросмотра виджетов (`app/src/debug/` — 0 байт в release APK): галерея, Compose `@Preview`, фикстуры, 3 ранних варианта (`A/B/C`) и 3 премиальных (`P1 Quiet Quartz`, `P2 Swiss Paper`, `P3 Linear Slate`).
+
+### Полный anti-slop редизайн всего приложения
+- Применены документированные правила `anthropics/skills · frontend-design`, `pbakaus/impeccable`, `heydamir/unslop`, `Nutlope/hallmark`, `Vanszs/AntiSlopUI`, `developer.android.com` (App Widgets) и Apple HIG / Linear (концентрические скругления `Inner R = Outer R − Padding`).
+- `Theme.kt`: гармонизированные нейтрали и WCAG AA палитры (`amoledColors` поверх `#000000` и `lightColors`), `FlowShape.sheet = 24.dp`, веса `schoolTypography` строго `Normal (400)` и `Medium (500)`.
+- Выполнена замена 69 вызовов `Bold`/`ExtraBold`/`Black`/`SemiBold` на `FontWeight.Medium` в 19 UI-файлах (сохранены enum-маппер `WidgetVisualStudio.kt` и HTML-парсер `<strong>` в `DigitalQuestionRenderer.kt`).
+- `Components.kt`, `JournalComponents.kt`, `SegmentedControls.kt`, `GradeComponents.kt`, `Root.kt`, `Today.kt`, `MealsScreen.kt`, `SchoolHubScreen.kt`, `WorkbookScreens.kt`: волосяные границы `0.75.dp` `c.line`, прогресс `2.dp`, скругления оценок `8.dp`, концентрический сегментный переключатель `12 / 4 / 8 dp`, спокойный `UniformAiTriggerButton` в стиле `selectedSurface`, убраны жёсткие оранжевые/жёлтые/неоновые акценты и ALL-CAPS даты.
+- Финальная полировка по живым скриншотам:
+  - `MeshScheduleScreen.kt`: убраны зелёная внешняя рамка и зелёная заливка активной карточки (`0.75.dp` `c.line`, `c.raised` + текст `Идёт сейчас` в `c.green`), убрана повторяющаяся янтарная пилюля `Н · План` (спокойная типографика `c.amber`/`c.red`).
+  - `GradesScreen.kt`: убран `.uppercase(ru)` на заголовках дат; убрано дублирование названия и дат `Аттестационный период` из каждой карточки предмета — диапазон дат выводится один раз под фильтром периода.
+
+### Мелкие оптимизации и тесты
+- `DiarySyncCoordinator.kt`: вынесен `backupJson` и убран лишний `?.`. Исправлены предупреждения компилятора в `Root.kt:1047` и `StyledWidgetRenderer.kt:1382`.
+- Добавлен `Release291BetaTest.kt`; обновлены версии в 30 `Release*Test.kt` и осознанные дизайн-контракты в `BackupTest.kt`, `WidgetCustomizationTest.kt`, `DesignSystemTest.kt`, `ThemePaletteTest.kt`, `StyledWidgetViewsTest.kt`.
+
+[Отчёт 2.9.2 Beta](REPORT-2.9.2-BETA.md)
+
 ## 2.9.0 Beta — Глобальная оптимизация, безопасность и стабилизация
 
 Сборка 93, Standard Edition и Developer Edition (`SERVER_VERSION = "2.9.0-beta"`). Чисто техническое обновление без новых пользовательских функций и без редизайна (сохранён AMOLED Minimal Dark).

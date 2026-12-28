@@ -17,18 +17,18 @@ import org.junit.Test
 class ThemePaletteTest {
     @Test fun lightTokensMatchTheAgreedPalette() {
         assertEquals(Color(0xFFFFFFFF), lightColors.background)
-        assertEquals(Color(0xFFF5F5F7), lightColors.recessed)
+        assertEquals(Color(0xFFF4F5F7), lightColors.recessed)
         assertEquals(Color(0xFFFFFFFF), lightColors.surface)
-        assertEquals(Color(0xFFF5F5F7), lightColors.raised)
-        assertEquals(Color(0xFFE5E5E5), lightColors.line)
-        assertEquals(Color(0xFF111111), lightColors.text)
-        assertEquals(Color(0xFF666666), lightColors.secondary)
+        assertEquals(Color(0xFFF4F5F7), lightColors.raised)
+        assertEquals(Color(0x14000000), lightColors.line)
+        assertEquals(Color(0xFF101216), lightColors.text)
+        assertEquals(Color(0xFF4A4F5A), lightColors.secondary)
     }
 
     @Test fun amoledTokensAreUnchangedAndModesResolveImmediately() {
         assertEquals(Color.Black, amoledColors.background)
-        assertEquals(Color(0xFFF5F5F5), amoledColors.text)
-        assertEquals(Color(0xFF0A84FF), amoledColors.accent)
+        assertEquals(Color(0xFFECEEF2), amoledColors.text)
+        assertEquals(Color(0xFF7BA7F7), amoledColors.accent)
         assertEquals(lightColors, resolveFlowColors(ThemeMode.LIGHT, systemDark = true))
         assertEquals(amoledColors, resolveFlowColors(ThemeMode.AMOLED, systemDark = false))
         assertEquals(amoledColors, resolveFlowColors(ThemeMode.GRAPHITE, systemDark = false))

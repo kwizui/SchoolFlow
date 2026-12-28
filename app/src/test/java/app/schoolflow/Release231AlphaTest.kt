@@ -32,8 +32,8 @@ class Release231AlphaTest {
 
     @Test
     fun versionAndFlagsMatchAlpha231() {
-        assertEquals(93, BuildConfig.VERSION_CODE)
-        val expected = if (BuildConfig.IS_DEVELOPER_EDITION) "2.9.0-beta-dev" else "2.9.0-beta"
+        assertEquals(95, BuildConfig.VERSION_CODE)
+        val expected = if (BuildConfig.IS_DEVELOPER_EDITION) "2.9.2-beta-dev" else "2.9.2-beta"
         assertEquals(expected, BuildConfig.VERSION_NAME)
         assertTrue(DigitalEducationFlags.LIVE_MESH_CDZ_ENABLED)
         assertTrue(DigitalEducationFlags.OFFICIAL_RESULT_SUBMIT_ENABLED)

@@ -10,7 +10,7 @@
         <scale android:scaleWidth="100%">
             <shape android:shape="rectangle">
                 <corners android:radius="999dp" />
-                <solid android:color="@color/schoolflow_accent" />
+                <solid android:color="@color/schoolflow_text" />
             </shape>
         </scale>
     </item>

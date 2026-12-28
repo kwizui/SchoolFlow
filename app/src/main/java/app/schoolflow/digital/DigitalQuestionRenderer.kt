@@ -1172,7 +1172,7 @@ private fun buildBlankPreviewAnnotated(
         withStyle(
             SpanStyle(
                 color = if (rawVal.isNotBlank()) accentColor else placeholderColor,
-                fontWeight = if (rawVal.isNotBlank()) FontWeight.SemiBold else FontWeight.Normal
+                fontWeight = if (rawVal.isNotBlank()) FontWeight.Medium else FontWeight.Normal
             )
         ) {
             append(display)

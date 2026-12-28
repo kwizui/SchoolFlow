@@ -260,7 +260,7 @@ internal fun WorkbookSubjectWorksScreen(
             grouped.forEach { (dateIso, worksOnDay) ->
                 item("date-header-$dateIso") {
                     Caption(
-                        formatWorkbookDate(dateIso).uppercase(ru),
+                        formatWorkbookDate(dateIso),
                         color = JournalMuted,
                         modifier = Modifier.padding(start = 2.dp, top = 4.dp)
                     )
@@ -312,7 +312,7 @@ private fun WorkbookWorkCard(
                     summary.workType.displayTitle,
                     color = JournalText,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.Medium
                 )
                 val topic = detail?.lessonTopic ?: summary.lessonTopic
                 if (!topic.isNullOrBlank()) {
@@ -374,7 +374,7 @@ private fun WorkbookWorkCard(
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = Color.White)
             ) {
-                Text("Открыть", fontWeight = FontWeight.SemiBold)
+                Text("Открыть", fontWeight = FontWeight.Medium)
             }
         }
     }

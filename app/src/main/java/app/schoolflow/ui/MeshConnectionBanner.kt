@@ -84,7 +84,7 @@ internal fun MeshConnectionBanner(notice: ConnectionNotice?, animations: Boolean
                         text = title,
                         color = Color.White,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.Medium
                     )
                     Text(
                         text = current.text,

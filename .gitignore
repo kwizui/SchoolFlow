@@ -51,3 +51,6 @@ server/admin_promos.py
 *.db-wal
 *.db-shm
 __pycache__/
+server/media_storage/
+server/server-releases/
+service-account*.json

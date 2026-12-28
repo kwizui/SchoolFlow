@@ -1366,11 +1366,13 @@ class DiarySyncCoordinator @Inject constructor(
         }
     }
 
+    private val backupJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
     private suspend fun restoreLocalScheduleBackupIfPresent(): Boolean {
         val file = localScheduleBackupFile()
         if (!file.isFile) return false
         val backup = runCatching {
-            kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+            backupJson
                 .decodeFromString(LocalScheduleBackup.serializer(), file.readText(Charsets.UTF_8))
         }.getOrNull() ?: return false
         return runCatching {
@@ -1430,7 +1432,7 @@ class DiaryBackgroundSyncWorker(
             val outcomes = entry.diaryCoordinator().syncAllAuthorizedAccounts(notifyNew = true)
             val restricted = outcomes.any {
                 it.error?.message?.contains("аккаунта", ignoreCase = true) == true &&
-                    it.error?.message?.contains("приостановлены", ignoreCase = true) == true
+                    it.error.message.contains("приостановлены", ignoreCase = true)
             }
             if (restricted) {
                 app.schoolflow.diary.session.SessionDiagnostics.record(

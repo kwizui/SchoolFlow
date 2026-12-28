@@ -50,7 +50,7 @@ class StyledWidgetViewsTest {
                 val texts = view.texts()
                 if (kind == WidgetKind.GRADES) {
                     assertTrue(kind.name + texts, texts.any { it.contains("4,67") })
-                    assertTrue(kind.name + texts, texts.any { it.contains("+ Оценка") })
+                    assertTrue(kind.name + texts, texts.any { it.contains("за неделю") || it.contains("Средний балл") })
                 } else {
                     assertTrue(kind.name + texts, texts.any { "Алгебра" in it })
                     assertTrue("${kind.name} must display remaining time: $texts", texts.any { it.contains("07:00") })
@@ -82,8 +82,13 @@ class StyledWidgetViewsTest {
                 }
                 val timerTv = view.children().filterIsInstance<TextView>().first { "07:00" in it.text.toString() }
                 val c = timerTv.currentTextColor
-                assertTrue("${preset.label} countdown must be green (#${Integer.toHexString(c)})",
-                    Color.green(c) > Color.red(c) && Color.green(c) > Color.blue(c))
+                val bgForContrast = when (preset) {
+                    WidgetPreset.TRANSPARENT -> Color.BLACK
+                    else -> center
+                }
+                assertTrue("${preset.label} countdown must meet readable contrast (#${Integer.toHexString(c)})",
+                    ColorUtils.calculateContrast(c, ColorUtils.compositeColors(bgForContrast, Color.BLACK)) >= 4.5 ||
+                        ColorUtils.calculateContrast(c, ColorUtils.compositeColors(bgForContrast, Color.WHITE)) >= 4.5)
                 assertNoOverflowOrOverlap(view, preset.name)
             }
         }

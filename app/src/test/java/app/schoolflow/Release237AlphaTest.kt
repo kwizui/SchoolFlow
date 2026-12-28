@@ -21,9 +21,9 @@ import java.nio.file.Files
 class Release237AlphaTest {
     @Test
     fun versionMetadataMatches237Alpha() {
-        val expectedVersion = if (BuildConfig.IS_DEVELOPER_EDITION) "2.9.0-beta-dev" else "2.9.0-beta"
+        val expectedVersion = if (BuildConfig.IS_DEVELOPER_EDITION) "2.9.2-beta-dev" else "2.9.2-beta"
         assertEquals(expectedVersion, BuildConfig.VERSION_NAME)
-        assertEquals(93, BuildConfig.VERSION_CODE)
+        assertEquals(95, BuildConfig.VERSION_CODE)
     }
 
     @Test

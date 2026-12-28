@@ -242,7 +242,7 @@ internal fun MeshLessonScreen(
                             else FlowIcon(Glyph.BOOK, tint, Modifier.size(32.dp))
                             Text(
                                 subjectName, Modifier.weight(1f), color = JournalText,
-                                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold
+                                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium
                             )
                         }
                         Caption("${dateFull(date)} · ${lesson.position} урок", color = JournalMuted)
@@ -261,7 +261,7 @@ internal fun MeshLessonScreen(
                                 text = "Н",
                                 color = accent,
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Medium,
                                 modifier = Modifier
                                     .clip(FlowShape.control)
                                     .background(accent.copy(alpha = 0.16f))
@@ -272,7 +272,7 @@ internal fun MeshLessonScreen(
                                     text = if (planned) "Запланированное отсутствие" else "Отсутствие на уроке",
                                     color = JournalText,
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.Medium
                                 )
                                 lessonAbsence.reason.takeIf { it.isNotBlank() }?.let { Caption(it, color = JournalMuted) }
                             }

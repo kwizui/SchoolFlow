@@ -133,27 +133,49 @@ class StyledWidgetRenderer(private val context: Context) {
     private val surfaces = object : LruCache<SurfaceKey, Bitmap>(3 * 1024 * 1024) {
         override fun sizeOf(key: SurfaceKey, value: Bitmap) = value.allocationByteCount
     }
+    private data class ClockHaloKey(val widthDp: Int, val heightPx: Int, val color: Int, val radius100: Int, val density100: Int)
+    private data class ProgressKey(
+        val w: Int, val h: Int, val pct: Int, val mode: ProgressMode,
+        val fg: Int, val bg: Int, val radius: Int, val segments: Int, val spacing: Int,
+        val reverse: Boolean, val glow: ShapeGlow?, val res100: Int
+    )
+
+    private val quietQuartz = QuietQuartzWidgetRenderer(context)
     private val halos = object : LruCache<HaloKey, Bitmap>(2 * 1024 * 1024) {
         override fun sizeOf(key: HaloKey, value: Bitmap) = value.allocationByteCount
     }
-    private val badges = LruCache<BadgeKey, Bitmap>(48)
+    private val clockHalos = object : LruCache<ClockHaloKey, Bitmap>(512 * 1024) {
+        override fun sizeOf(key: ClockHaloKey, value: Bitmap) = value.allocationByteCount
+    }
+    private val progressBitmaps = object : LruCache<ProgressKey, Bitmap>(512 * 1024) {
+        override fun sizeOf(key: ProgressKey, value: Bitmap) = value.allocationByteCount
+    }
+    private val badges = object : LruCache<BadgeKey, Bitmap>(1024 * 1024) {
+        override fun sizeOf(key: BadgeKey, value: Bitmap) = value.allocationByteCount
+    }
     private val typography = WidgetTypography(context.resources)
     private val haloBleed get() = -context.resources.getDimension(R.dimen.widget_halo_origin)
     private val paintDensity get() = context.resources.displayMetrics.density
     private val fontScale get() = context.resources.configuration.fontScale.coerceAtLeast(.85f)
 
     fun clearCaches() {
+        quietQuartz.clearCaches()
         synchronized(surfaces) { surfaces.evictAll() }
         synchronized(halos) { halos.evictAll() }
+        synchronized(clockHalos) { clockHalos.evictAll() }
+        synchronized(progressBitmaps) { progressBitmaps.evictAll() }
         synchronized(badges) { badges.evictAll() }
     }
 
     fun trimCaches(aggressive: Boolean) {
+        quietQuartz.trimCaches(aggressive)
         if (aggressive) {
             clearCaches()
         } else {
             synchronized(surfaces) { surfaces.trimToSize(surfaces.maxSize() / 2) }
             synchronized(halos) { halos.trimToSize(halos.maxSize() / 2) }
+            synchronized(clockHalos) { clockHalos.trimToSize(clockHalos.maxSize() / 2) }
+            synchronized(progressBitmaps) { progressBitmaps.trimToSize(progressBitmaps.maxSize() / 2) }
             synchronized(badges) { badges.trimToSize(badges.maxSize() / 2) }
         }
     }
@@ -162,6 +184,7 @@ class StyledWidgetRenderer(private val context: Context) {
         snapshot: WidgetSnapshot, style: WidgetStyle, width: Float, height: Float, taps: WidgetTaps = WidgetTaps(),
         preview: Boolean = false, allowLive: Boolean = true
     ): RemoteViews {
+        quietQuartz.render(snapshot, style, width, height, taps, preview, allowLive)?.let { return it }
         val outerX = style.geometry.outerMargin(width, style.geometry.marginHorizontal)
         val outerY = style.geometry.outerMargin(height, style.geometry.marginVertical)
         val surfaceWidth = width - outerX * 2
@@ -1356,7 +1379,7 @@ class StyledWidgetRenderer(private val context: Context) {
         val timerLines = if (captionRow == null || otherHeight + heroHeight(withCaption) + footerReserve + 4f <= budget) {
             withCaption
         } else {
-            val short = timerCaption?.compactText
+            val short = timerCaption.compactText
             val folded = if (digits != null && short != null && split &&
                 timerLabelFits(digits.text, short, style, timerWidth.toInt(), 10f)) {
                 fitTimerLine(digits.copy(timerLabel = short, timerLabelGlow = timerCaption.glowTarget))
@@ -1996,9 +2019,11 @@ class StyledWidgetRenderer(private val context: Context) {
     private fun clockHalo(widthDp: Int, textHeight: Float, glow: ShapeGlow): Bitmap {
         val width = dp(widthDp).coerceAtLeast(1)
         val height = textHeight.roundToInt().coerceAtLeast(1)
+        val key = ClockHaloKey(widthDp, height, glow.color, (glow.radius * 100f).roundToInt(), (paintDensity * 100f).roundToInt())
+        synchronized(clockHalos) { clockHalos.get(key) }?.let { return it }
         val bleed = haloBleed.roundToInt()
         val spread = (glow.radius * paintDensity * 2f).coerceIn(1f, bleed.toFloat())
-        return bitmap(width + bleed * 2, height + bleed * 2).apply {
+        val img = bitmap(width + bleed * 2, height + bleed * 2).apply {
             density = context.resources.displayMetrics.densityDpi
             val canvas = Canvas(this)
             canvas.translate(bleed + width / 2f, bleed + height / 2f)
@@ -2008,6 +2033,8 @@ class StyledWidgetRenderer(private val context: Context) {
             }
             canvas.drawCircle(0f, 0f, 1f, paint)
         }
+        synchronized(clockHalos) { clockHalos.put(key, img) }
+        return img
     }
 
     private fun RemoteViews.applyLineContent(
@@ -2697,15 +2724,22 @@ class StyledWidgetRenderer(private val context: Context) {
         val height = if (style.mode == ProgressMode.CIRCLE) minOf(width, thickness * 4 + 8, (dimensions.contentHeight * .24f).toInt().coerceAtLeast(8)) else thickness
         val drawWidth = if (style.mode == ProgressMode.CIRCLE) height else width
         val resolution = minOf(maxOf(paintDensity, 2.5f).coerceIn(2f, 3.5f), 1024f / drawWidth.coerceAtLeast(1))
+        val value = (if (style.decreasing) 1f - fraction else fraction).coerceIn(0f, 1f)
+        val foreground = palette.value(WidgetInk.PROGRESS)
+        val background = palette.value(WidgetInk.TRACK)
+        val glow = shapeGlow(widgetStyle.glow, GlowTarget.PROGRESS, palette, foreground)
+        val pKey = ProgressKey(
+            w = drawWidth, h = height, pct = (value * 200f).roundToInt(),
+            mode = style.mode, fg = foreground, bg = background, radius = style.radius,
+            segments = style.segments, spacing = style.spacing, reverse = style.reverse,
+            glow = glow, res100 = (resolution * 100f).roundToInt()
+        )
+        synchronized(progressBitmaps) { progressBitmaps.get(pKey) }?.let { return it }
         val image = bitmap((drawWidth * resolution).roundToInt(), (height * resolution).roundToInt())
         image.density = (DisplayMetrics.DENSITY_DEFAULT * resolution).roundToInt().coerceAtLeast(DisplayMetrics.DENSITY_DEFAULT)
         val canvas = Canvas(image)
         canvas.scale(resolution, resolution)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val value = (if (style.decreasing) 1f - fraction else fraction).coerceIn(0f, 1f)
-        val foreground = palette.value(WidgetInk.PROGRESS)
-        val background = palette.value(WidgetInk.TRACK)
-        val glow = shapeGlow(widgetStyle.glow, GlowTarget.PROGRESS, palette, foreground)
         if (style.mode == ProgressMode.CIRCLE) {
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = min(thickness.toFloat(), height / 4f)
@@ -2722,6 +2756,7 @@ class StyledWidgetRenderer(private val context: Context) {
                 paint.maskFilter = BlurMaskFilter(minOf(glow.radius, inset / 2f), BlurMaskFilter.Blur.NORMAL)
                 canvas.drawArc(square, -90f, sweep, false, paint)
             }
+            synchronized(progressBitmaps) { progressBitmaps.put(pKey, image) }
             return image
         }
         if (style.reverse) {
@@ -2765,6 +2800,7 @@ class StyledWidgetRenderer(private val context: Context) {
                 canvas.restore()
             }
         }
+        synchronized(progressBitmaps) { progressBitmaps.put(pKey, image) }
         return image
     }
 

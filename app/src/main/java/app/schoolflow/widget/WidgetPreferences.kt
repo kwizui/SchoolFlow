@@ -201,7 +201,7 @@ internal object WidgetStyleFormat {
         } else adapted
         if (version >= 5) return migratedGlow
         val pillProgress = if (migratedGlow.progress.radius == 0 && migratedGlow.progress.height == 5) {
-            migratedGlow.progress.copy(height = 6, radius = 14)
+            migratedGlow.progress.copy(height = 2, radius = 14)
         } else migratedGlow.progress
         val resolvedGlow = if (migratedGlow.glow.enabled && !migratedGlow.glow.customMode &&
             GlowPreset.entries.none {

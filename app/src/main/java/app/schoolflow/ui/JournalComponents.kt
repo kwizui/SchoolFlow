@@ -48,9 +48,9 @@ import app.schoolflow.domain.resolvePeriodForDate
 import app.schoolflow.domain.trend
 import java.math.BigInteger
 
-internal val JournalBackground = Color.Black
-internal val JournalText = Color(0xFFF5F6F8)
-internal val JournalMuted = Color(0xFFA8ABB4)
+internal val JournalBackground = amoledColors.background
+internal val JournalText = amoledColors.text
+internal val JournalMuted = amoledColors.secondary
 internal val JournalBlue = amoledColors.accent
 internal val journalGradeOrder = compareByDescending<GradeEntity> { it.hasKnownDate }
     .thenByDescending { it.epochDay }.thenByDescending { it.createdAt }.thenBy { it.id }
@@ -101,6 +101,7 @@ internal fun JournalCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? =
             .fillMaxWidth()
             .clip(FlowShape.card)
             .background(c.surface)
+            .border(0.75.dp, c.line, FlowShape.card)
             .then(if (onClick == null) Modifier else Modifier.journalClick(onClick))
             .padding(horizontal = FlowSpace.gutter, vertical = FlowSpace.compact),
         verticalArrangement = Arrangement.spacedBy(FlowSpace.tiny),
@@ -222,8 +223,8 @@ internal fun JournalProgress(stats: JournalStats) {
     val fraction = ((mean - 1) / (goal - 1).coerceAtLeast(1.0)).toFloat().coerceIn(0f, 1f)
     val progress by animateFloatAsState(fraction, if (LocalSchoolConfig.current.animations) tween(180) else snap(),
         label = "Прогресс среднего балла")
-    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(4.dp),
-        color = JournalBlue, trackColor = LocalFlow.current.line, gapSize = 0.dp, drawStopIndicator = {})
+    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(2.dp),
+        color = LocalFlow.current.text, trackColor = LocalFlow.current.line, gapSize = 0.dp, drawStopIndicator = {})
     compactJournalForecast(stats)?.let { Text(it, color = JournalMuted, style = MaterialTheme.typography.bodySmall) }
 }
 
@@ -233,7 +234,7 @@ internal fun JournalMark(grade: GradeEntity) {
         grade = grade,
         visualSize = 44.dp,
         fontSizeSp = 19,
-        cornerRadius = 11.dp,
+        cornerRadius = 8.dp,
         showWeight = true
     )
 }
@@ -243,9 +244,9 @@ internal fun JournalGradeCell(grade: GradeEntity, modifier: Modifier, onClick: (
     GradeBadge(
         grade = grade,
         modifier = modifier,
-        visualSize = 46.dp,
+        visualSize = 48.dp,
         fontSizeSp = 20,
-        cornerRadius = 11.dp,
+        cornerRadius = 12.dp,
         showWeight = true,
         fillMaxParent = true,
         onClick = onClick
@@ -264,6 +265,7 @@ internal fun JournalPanel(open: (() -> Unit)? = null, content: @Composable Colum
             .fillMaxWidth()
             .clip(FlowShape.card)
             .background(c.surface)
+            .border(0.75.dp, c.line, FlowShape.card)
             .then(if (open == null) Modifier else Modifier.journalClick(open))
             .padding(FlowSpace.gutter),
         verticalArrangement = Arrangement.spacedBy(FlowSpace.small),
@@ -273,9 +275,9 @@ internal fun JournalPanel(open: (() -> Unit)? = null, content: @Composable Colum
 
 @Composable
 internal fun JournalTopBar(title: String, back: () -> Unit, actions: @Composable () -> Unit = {}) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 54.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().heightIn(min = FlowSpace.row), contentAlignment = Alignment.Center) {
         Box(Modifier.align(Alignment.CenterStart)) { ActionIcon(Glyph.BACK, copyText(R.string.copy_nazad), onClick = back) }
-        Text(title, Modifier.padding(horizontal = 65.dp), style = MaterialTheme.typography.titleMedium, color = JournalText)
+        Text(title, Modifier.padding(horizontal = 64.dp), style = MaterialTheme.typography.titleMedium, color = JournalText)
         Box(Modifier.align(Alignment.CenterEnd)) { actions() }
     }
 }

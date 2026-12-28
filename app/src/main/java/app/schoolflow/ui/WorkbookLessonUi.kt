@@ -281,7 +281,7 @@ internal fun WorkbookLessonSection(
             ) {
                 FlowIcon(Glyph.ATTACH, if (isUploading) c.secondary else Color.White, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Прикрепить файл", fontWeight = FontWeight.SemiBold)
+                Text("Прикрепить файл", fontWeight = FontWeight.Medium)
             }
 
             if (draft != null && draft.files.isNotEmpty() && !isUploading) {

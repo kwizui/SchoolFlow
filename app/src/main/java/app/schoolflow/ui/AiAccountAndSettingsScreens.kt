@@ -207,7 +207,7 @@ internal fun AccountInitialsBadge(displayName: String, handle: String, sizeDp: I
         Text(
             text = letters,
             color = c.accent,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
             maxLines = 1
         )
     }

@@ -249,7 +249,7 @@ private fun OlympiadDetailContent(item: OlympiadItem) {
             elevation = null,
             colors = ButtonDefaults.buttonColors(containerColor = cSheet.accent, contentColor = Color.White)
         ) {
-            Text("Открыть официальную страницу", fontWeight = FontWeight.SemiBold)
+            Text("Открыть официальную страницу", fontWeight = FontWeight.Medium)
         }
     }
 }

@@ -59,7 +59,7 @@ class BackupTest {
         assertEquals(library, bundle.widgets)
         assertEquals(data, BackupFormat.decode(encoded))
 
-        val dirty = encoded.replace("\"radius\": 16", "\"radius\": 999")
+        val dirty = encoded.replace("\"radius\": 24", "\"radius\": 999")
         val sanitized = BackupFormat.decodeBundle(dirty)
         assertEquals(data, sanitized.data)
         val restoredWidgets = checkNotNull(sanitized.widgets)

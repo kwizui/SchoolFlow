@@ -595,7 +595,7 @@ private fun MeshAttemptChoiceScreen(
                 Text(
                     assignment.title,
                     style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Medium,
                     color = c.text
                 )
                 val meta = buildList {
@@ -809,7 +809,7 @@ private fun MeshAttemptChoiceScreen(
 private fun MetricCell(label: String, value: String, valueColor: Color = LocalFlow.current.text) {
     val c = LocalFlow.current
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = valueColor)
+        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = valueColor)
         Caption(label, color = c.tertiary)
     }
 }
@@ -1219,7 +1219,7 @@ fun DigitalAiAssistantScreen(
                     Text(
                         assignment.title,
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                         color = c.text
                     )
                     SmoothHairlineProgress(
@@ -1716,7 +1716,7 @@ private fun DigitalOfficialResultScreen(
         ) {
             item("header") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(assignment.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = c.text)
+                    Text(assignment.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium, color = c.text)
                     Caption("Официальные данные МЭШ", color = c.green)
                     Row(
                         Modifier
@@ -1789,7 +1789,7 @@ internal fun OfficialLinkOnlyBody(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(assignment.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = c.text)
+            Text(assignment.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium, color = c.text)
             val meta = buildList {
                 assignment.dueEpochDay?.let { add("до ${dateLabel(LocalDate.ofEpochDay(it))}") }
                 assignment.declaredQuestionCount?.let { add("$it ${_questionWord(it)}") }

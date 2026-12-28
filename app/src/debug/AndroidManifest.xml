@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name="app.schoolflow.debug.widgets.WidgetGalleryActivity"
+            android:exported="true"
+            android:label="Widget Design Lab (Debug)"
+            android:theme="@style/Theme.SchoolFlow" />
+    </application>
+</manifest>

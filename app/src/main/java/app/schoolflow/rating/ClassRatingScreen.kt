@@ -370,7 +370,7 @@ private fun RatingHeroCard(
                 Text(
                     text = if (rankPlace > 0) "$rankPlace место в классе" else "Место не рассчитано",
                     style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Medium,
                     color = JournalText
                 )
                 val cacheNote = buildCacheSubtitle(fetchedAtMs, offlineFallback)
@@ -487,7 +487,7 @@ private fun RatingParticipantCard(row: ClassRatingRow) {
                 Text(
                     text = if (row.rankPlace > 0) "${row.rankPlace}" else "—",
                     style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Medium,
                     color = badgeFg,
                     maxLines = 1
                 )
@@ -497,7 +497,7 @@ private fun RatingParticipantCard(row: ClassRatingRow) {
                 Text(
                     text = row.title,
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (row.containsMe) FontWeight.SemiBold else FontWeight.Medium,
+                    fontWeight = if (row.containsMe) FontWeight.Medium else FontWeight.Medium,
                     color = if ((row.isNamed && !row.isHidden) || row.containsMe) JournalText else JournalMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -512,7 +512,7 @@ private fun RatingParticipantCard(row: ClassRatingRow) {
             Text(
                 text = if (row.averageMark > 0.0) String.format(Locale.forLanguageTag("ru-RU"), "%.2f", row.averageMark) else "—",
                 style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum", fontSize = 15.sp),
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
                 color = if (row.averageMark >= 4.5) c.green else JournalText,
                 maxLines = 1
             )

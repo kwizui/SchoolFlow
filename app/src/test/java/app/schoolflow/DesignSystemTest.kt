@@ -16,26 +16,26 @@ class DesignSystemTest {
         val palette = amoledColors
         val material = palette.materialColors()
         assertEquals(Color.Black, material.background)
-        assertEquals(Color(0xFF060608), material.surfaceDim)
-        assertEquals(Color(0xFF0D0D10), material.surface)
-        assertEquals(Color(0xFF141418), material.surfaceContainerHigh)
-        assertEquals(Color(0xFF151519), material.outlineVariant)
-        assertEquals(Color(0xFF0A84FF), material.primary)
+        assertEquals(Color(0xFF07080A), material.surfaceDim)
+        assertEquals(Color(0xFF0C0D10), material.surface)
+        assertEquals(Color(0xFF13151A), material.surfaceContainerHigh)
+        assertEquals(Color(0x14FFFFFF), material.outlineVariant)
+        assertEquals(Color(0xFF7BA7F7), material.primary)
         assertEquals(Color.Transparent, material.surfaceTint)
 
         listOf(palette.background, palette.recessed, palette.surface, palette.raised).forEach { background ->
             assertEquals(1f, background.alpha, 0f)
-            listOf(palette.text, palette.secondary, palette.accent, palette.green, palette.amber, palette.red)
-                .forEach { foreground -> assertTrue(contrast(foreground, background) >= 4.5f) }
+            listOf(palette.text, palette.secondary, palette.tertiary, palette.accent, palette.green, palette.amber, palette.red)
+                .forEach { foreground -> assertTrue("$foreground on $background", contrast(foreground, background) >= 4.5f) }
         }
         assertTrue(contrast(palette.onAccent, palette.accent) >= 4.5f)
     }
 
     @Test fun actualGradeNumbersUseThreeSemanticColors() {
-        assertEquals(Color(0xFF30D158), amoledColors.grade(5))
+        assertEquals(Color(0xFF5EC28D), amoledColors.grade(5))
         assertEquals(amoledColors.grade(5), amoledColors.grade(4))
-        assertEquals(Color(0xFFFFD60A), amoledColors.grade(3))
-        assertEquals(Color(0xFFFF453A), amoledColors.grade(2))
+        assertEquals(Color(0xFFD4A24C), amoledColors.grade(3))
+        assertEquals(Color(0xFFE88D87), amoledColors.grade(2))
         assertEquals(amoledColors.grade(2), amoledColors.grade(1))
     }
 

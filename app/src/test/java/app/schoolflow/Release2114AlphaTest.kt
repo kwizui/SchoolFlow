@@ -639,8 +639,8 @@ class Release2114AlphaTest {
 
     @Test
     fun versionMetadataIs2114Alpha() {
-        assertEquals(93, BuildConfig.VERSION_CODE)
-        val expected = if (BuildConfig.IS_DEVELOPER_EDITION) "2.9.0-beta-dev" else "2.9.0-beta"
+        assertEquals(95, BuildConfig.VERSION_CODE)
+        val expected = if (BuildConfig.IS_DEVELOPER_EDITION) "2.9.2-beta-dev" else "2.9.2-beta"
         assertEquals(expected, BuildConfig.VERSION_NAME)
     }
 }

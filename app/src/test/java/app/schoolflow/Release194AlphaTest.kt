@@ -8,11 +8,11 @@ import org.junit.Test
 class Release194AlphaTest {
     @Test
     fun versionMetadataMatchesCurrentBuildAcrossBothEditions() {
-        assertEquals(93, BuildConfig.VERSION_CODE)
+        assertEquals(95, BuildConfig.VERSION_CODE)
         if (BuildConfig.IS_DEVELOPER_EDITION) {
-            assertEquals("2.9.0-beta-dev", BuildConfig.VERSION_NAME)
+            assertEquals("2.9.2-beta-dev", BuildConfig.VERSION_NAME)
         } else {
-            assertEquals("2.9.0-beta", BuildConfig.VERSION_NAME)
+            assertEquals("2.9.2-beta", BuildConfig.VERSION_NAME)
         }
     }
 

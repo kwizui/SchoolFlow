@@ -44,20 +44,20 @@ import app.schoolflow.data.ThemeMode
 @Immutable
 data class FlowColors(
     val background: Color = Color.Black,
-    val recessed: Color = Color(0xFF060608),
-    val surface: Color = Color(0xFF0D0D10),
-    val raised: Color = Color(0xFF141418),
-    val line: Color = Color(0xFF151519),
-    val fieldOutline: Color = Color(0xFF1E1E24),
-    val selectedSurface: Color = Color(0xFF1C1C22),
-    val text: Color = Color(0xFFF5F5F5),
-    val secondary: Color = Color(0xFF9E9EA8),
-    val tertiary: Color = Color(0xFF7D7D88),
-    val accent: Color = Color(0xFF0A84FF),
-    val onAccent: Color = Color.Black,
-    val green: Color = Color(0xFF30D158),
-    val amber: Color = Color(0xFFFFD60A),
-    val red: Color = Color(0xFFFF453A),
+    val recessed: Color = Color(0xFF07080A),
+    val surface: Color = Color(0xFF0C0D10),
+    val raised: Color = Color(0xFF13151A),
+    val line: Color = Color(0x14FFFFFF),
+    val fieldOutline: Color = Color(0x1AFFFFFF),
+    val selectedSurface: Color = Color(0xFF1B1E25),
+    val text: Color = Color(0xFFECEEF2),
+    val secondary: Color = Color(0xFF989CA6),
+    val tertiary: Color = Color(0xFF828794),
+    val accent: Color = Color(0xFF7BA7F7),
+    val onAccent: Color = Color(0xFF0A0B0E),
+    val green: Color = Color(0xFF5EC28D),
+    val amber: Color = Color(0xFFD4A24C),
+    val red: Color = Color(0xFFE88D87),
     val isLight: Boolean = false
 )
 
@@ -66,20 +66,20 @@ internal val amoledColors = FlowColors()
 /** The light palette is a single token set; screens never hard-code its values. */
 internal val lightColors = FlowColors(
     background = Color(0xFFFFFFFF),
-    recessed = Color(0xFFF5F5F7),
+    recessed = Color(0xFFF4F5F7),
     surface = Color(0xFFFFFFFF),
-    raised = Color(0xFFF5F5F7),
-    line = Color(0xFFE5E5E5),
-    fieldOutline = Color(0xFF85858D),
-    selectedSurface = Color(0xFFE5E5E5),
-    text = Color(0xFF111111),
-    secondary = Color(0xFF666666),
-    tertiary = Color(0xFF68686E),
-    accent = Color(0xFF005AB8),
+    raised = Color(0xFFF4F5F7),
+    line = Color(0x14000000),
+    fieldOutline = Color(0xFF7D838F),
+    selectedSurface = Color(0xFFE7E9EE),
+    text = Color(0xFF101216),
+    secondary = Color(0xFF4A4F5A),
+    tertiary = Color(0xFF5E6470),
+    accent = Color(0xFF2457B8),
     onAccent = Color.White,
-    green = Color(0xFF147138),
-    amber = Color(0xFF805800),
-    red = Color(0xFFB22432),
+    green = Color(0xFF16794B),
+    amber = Color(0xFF8A5A00),
+    red = Color(0xFFB42318),
     isLight = true
 )
 
@@ -130,7 +130,7 @@ internal object FlowShape {
     val small = RoundedCornerShape(8.dp)
     val control = RoundedCornerShape(12.dp)
     val card = RoundedCornerShape(16.dp)
-    val sheet = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+    val sheet = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
 }
 
 internal fun FlowColors.materialColors(dark: Boolean = true) = if (dark) darkColorScheme(
@@ -183,15 +183,15 @@ internal object FlowMotion {
 }
 
 private val schoolTypography = Typography(
-    headlineMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 27.sp, lineHeight = 32.sp, letterSpacing = (-.6).sp),
-    headlineLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 34.sp, lineHeight = 40.sp, letterSpacing = (-1.25).sp),
-    titleLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 26.sp, letterSpacing = (-.3).sp),
-    titleMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 22.sp),
-    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 22.sp),
-    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 17.sp),
+    headlineMedium = TextStyle(fontWeight = FontWeight.Normal, fontSize = 24.sp, lineHeight = 28.sp, letterSpacing = (-0.3).sp),
+    headlineLarge = TextStyle(fontWeight = FontWeight.Normal, fontSize = 32.sp, lineHeight = 36.sp, letterSpacing = (-0.5).sp),
+    titleLarge = TextStyle(fontWeight = FontWeight.Medium, fontSize = 20.sp, lineHeight = 24.sp, letterSpacing = (-0.2).sp),
+    titleMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 20.sp),
+    bodyLarge = TextStyle(fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 22.sp),
+    bodyMedium = TextStyle(fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
+    bodySmall = TextStyle(fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp),
     labelSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 14.sp),
-    labelLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp)
+    labelLarge = TextStyle(fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp)
 )
 
 private val schoolShapes = Shapes(

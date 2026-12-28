@@ -17,6 +17,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -1043,7 +1044,7 @@ internal fun SchoolRoot(
                                                             task = targetHw,
                                                             data = value,
                                                             materials = meshMaterials,
-                                                            mode = if (hasUnfinished) existing!!.progress.mode else selectedMode,
+                                                            mode = if (hasUnfinished) existing.progress.mode else selectedMode,
                                                             targetAssignmentId = targetId,
                                                             delayedSubmitDurationSeconds = if (!hasUnfinished && selectedMode == app.schoolflow.digital.DigitalExecutionMode.AI_FULL_REVIEW) delaySec else null,
                                                             preserveExistingMode = hasUnfinished
@@ -1154,13 +1155,14 @@ private fun UniformAiTriggerButton(modifier: Modifier = Modifier, onClick: () ->
     val c = LocalFlow.current
     val haptics = LocalHaptics.current
     val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val shape = RoundedCornerShape(16.dp)
+    val shape = FlowShape.card
     Box(
         modifier = modifier
-            .size(48.dp)
+            .size(FlowSpace.touch)
             .pressScale(interactionSource, pressedScale = 0.92f)
             .clip(shape)
-            .background(c.accent)
+            .background(c.selectedSurface)
+            .border(0.75.dp, c.fieldOutline, shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -1173,7 +1175,7 @@ private fun UniformAiTriggerButton(modifier: Modifier = Modifier, onClick: () ->
             .semantics { contentDescription = "Открыть SchoolFlow AI 1.0" },
         contentAlignment = Alignment.Center
     ) {
-        FlowIcon(Glyph.BRAND_AUTO, c.onAccent, Modifier.size(22.dp))
+        FlowIcon(Glyph.BRAND_AUTO, c.text, Modifier.size(20.dp))
     }
 }
 
@@ -1215,12 +1217,12 @@ private fun BottomNavigation(
                 label = "navigation position"
             )
             Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(indicatorX.roundToPx(), 0) }.width(cellWidth), contentAlignment = Alignment.TopCenter) {
-                Box(Modifier.width(22.dp).height(2.dp).background(colors.accent, CircleShape))
+                Box(Modifier.width(24.dp).height(2.dp).background(colors.text, CircleShape))
             }
             Row(Modifier.fillMaxWidth().selectableGroup()) {
                 Tab.entries.forEachIndexed { index, item ->
                     val tint by animateColorAsState(
-                        if (item == tab) colors.accent else colors.secondary,
+                        if (item == tab) colors.text else colors.tertiary,
                         FlowMotion.control(animations), label = "navigation tint"
                     )
                     val needsLabel = useCompact || !showLabels

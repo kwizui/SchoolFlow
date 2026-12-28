@@ -259,7 +259,7 @@ private fun PeriodHeading(period: AcademicPeriodEntity?, subject: SubjectEntity?
                 period?.name ?: "Оценки без учебного периода",
                 color = JournalText,
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.Medium
             )
             val start = period?.startDay?.dateOrNull()
             val end = period?.endDay?.dateOrNull()
@@ -317,7 +317,7 @@ private fun JournalDynamics(
                 Modifier.weight(1f),
                 color = JournalText,
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.Medium
             )
             JournalPill(if (showInfo) "Скрыть" else "ⓘ") { showInfo = !showInfo }
         }

@@ -35,12 +35,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-internal const val SEGMENT_ANIMATION_MILLIS = 240
-
-private val SelectedSegmentFill = Color(0xFF172744)
-private val SelectedSegmentText = Color(0xFF8EB9FF)
-private val SegmentText = Color(0xFFC1C4CC)
-private val DisabledSegmentText = Color(0xFF80838D)
+internal const val SEGMENT_ANIMATION_MILLIS = 220
 
 @Composable
 internal fun <T> UnifiedSlidingSegmentedControl(
@@ -62,15 +57,15 @@ internal fun <T> UnifiedSlidingSegmentedControl(
     val haptics = LocalHaptics.current
     val animations = LocalSchoolConfig.current.animations
     val bounds = remember(segments) { mutableStateMapOf<T, Rect>() }
-    val shape = RoundedCornerShape(13.dp)
+    val shape = FlowShape.control
     val scroll = rememberScrollState()
 
     val c = LocalFlow.current
     val containerFill = if (c.isLight) c.raised else c.surface
-    val selectedFill = if (c.isLight) c.accent.copy(alpha = 0.14f) else SelectedSegmentFill
-    val selectedTextColor = if (c.isLight) c.accent else SelectedSegmentText
-    val normalTextColor = if (c.isLight) c.secondary else SegmentText
-    val disabledTextColor = if (c.isLight) c.tertiary else DisabledSegmentText
+    val selectedFill = c.selectedSurface
+    val selectedTextColor = c.text
+    val normalTextColor = c.secondary
+    val disabledTextColor = c.tertiary
 
     BoxWithConstraints(modifier.fillMaxWidth().clip(shape).background(containerFill)) {
         val width = maxOf(maxWidth, minSegmentWidth * segments.size)
@@ -93,12 +88,12 @@ internal fun <T> UnifiedSlidingSegmentedControl(
                     label = "segment indicator size"
                 )
                 Canvas(Modifier.matchParentSize()) {
-                    val inset = 3.dp.toPx()
+                    val inset = 4.dp.toPx()
                     drawRoundRect(
                         color = selectedFill,
                         topLeft = offset + Offset(inset, inset),
                         size = Size((size.width - 2 * inset).coerceAtLeast(0f), (size.height - 2 * inset).coerceAtLeast(0f)),
-                        cornerRadius = CornerRadius(10.dp.toPx())
+                        cornerRadius = CornerRadius(8.dp.toPx())
                     )
                 }
             }
@@ -131,7 +126,7 @@ internal fun <T> UnifiedSlidingSegmentedControl(
                                         onSelect(item)
                                     }
                                 }
-                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                                .padding(horizontal = FlowSpace.small, vertical = FlowSpace.small),
                             contentAlignment = if (vertical) Alignment.CenterStart else Alignment.Center
                         ) {
                             val targetContentColor = when {

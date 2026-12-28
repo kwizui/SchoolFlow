@@ -331,7 +331,7 @@ fun HomeworkScreen(
                     ) {
                         Text(
                             text = homeworkDayHeaderTitle(currentDate, today),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
                             color = c.text,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -733,7 +733,7 @@ private fun MinimalHomeworkEmptyState(title: String, subtitle: String?) {
             style = MaterialTheme.typography.titleMedium.copy(
                 fontSize = 18.sp,
                 lineHeight = 24.sp,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.Medium
             ),
             color = c.text,
             textAlign = TextAlign.Center

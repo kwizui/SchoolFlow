@@ -20,11 +20,11 @@ internal class WidgetDimensions(
     }
 
     val fit = when (sizeClass) {
-        WidgetSizeClass.STRIP -> minOf(width / 197, readableHeight / 52).coerceIn(.63f, 1.20f)
-        WidgetSizeClass.COMPACT -> minOf(width / 112, readableHeight / 98).coerceIn(.65f, 1.20f)
-        WidgetSizeClass.PORTRAIT -> minOf(width / 98, readableHeight / 110).coerceIn(.86f, 1.53f)
-        WidgetSizeClass.PANEL -> minOf(width / 179, readableHeight / 88).coerceIn(.91f, 1.37f)
-        WidgetSizeClass.BOARD -> minOf(width / 160, readableHeight / 143).coerceIn(1.13f, 2.00f)
+        WidgetSizeClass.STRIP -> minOf(width / 197, readableHeight / 52).coerceIn(.72f, 1.08f)
+        WidgetSizeClass.COMPACT -> minOf(width / 112, readableHeight / 98).coerceIn(.75f, 1.12f)
+        WidgetSizeClass.PORTRAIT -> minOf(width / 98, readableHeight / 110).coerceIn(.86f, 1.20f)
+        WidgetSizeClass.PANEL -> minOf(width / 179, readableHeight / 88).coerceIn(.90f, 1.16f)
+        WidgetSizeClass.BOARD -> minOf(width / 180, readableHeight / 175).coerceIn(1.00f, 1.18f)
     }
 
     private val effectiveRadius = style.geometry.radius.toFloat()
@@ -42,9 +42,9 @@ internal class WidgetDimensions(
         else -> (effectiveRadius * .27f).roundToInt()
     }
 
-    private val rawPadX = (style.geometry.horizontal * fit * if (sizeClass == WidgetSizeClass.COMPACT) .78f else 1f).roundToInt()
-    private val rawPadY = (style.geometry.vertical * fit).roundToInt().let {
-        if (sizeClass == WidgetSizeClass.PANEL && style.geometry.vertical > 0) maxOf(it, 8) else it
+    private val rawPadX = (style.geometry.horizontal * if (sizeClass == WidgetSizeClass.COMPACT) .78f else 1f).roundToInt()
+    private val rawPadY = style.geometry.vertical.let {
+        if (sizeClass == WidgetSizeClass.PANEL && it > 0) maxOf(it, 12) else it
     }
 
     val paddingX = maxOf(rawPadX, cornerSafeX).coerceIn(0, (width * .17f).toInt())

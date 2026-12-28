@@ -52,6 +52,16 @@ internal class WidgetPalette(
     }
 
     private fun temporal(ink: WidgetInk, status: Boolean): Int? {
+        // Quiet Quartz minimalist presets avoid loud green/blue neon overrides by default.
+        if (style.preset in setOf(WidgetPreset.AMOLED, WidgetPreset.MINIMAL, WidgetPreset.TRANSPARENT, WidgetPreset.TRANSPARENT_DARK)) {
+            return when {
+                ink == WidgetInk.BREAK && phaseTone == StudyTimeTone.WARNING -> 0xFFD4A24C.toInt()
+                ink == WidgetInk.TIMER && countdownTone == StudyTimeTone.URGENT -> 0xFFD97872.toInt()
+                status && phaseTone == StudyTimeTone.WARNING -> 0xFFD4A24C.toInt()
+                status && phaseTone == StudyTimeTone.URGENT -> 0xFFD97872.toInt()
+                else -> null
+            }
+        }
         val tone = when {
             status -> phaseTone
             ink == WidgetInk.TIMER || ink == WidgetInk.PROGRESS -> countdownTone
@@ -120,34 +130,40 @@ internal class WidgetPalette(
             else -> ink.base
         }
         if (preset == WidgetPreset.AMOLED && ink == WidgetInk.BORDER) {
-            return 0xFF232730.toInt()
+            return 0x14FFFFFF
         }
         if (preset == WidgetPreset.MONO) {
-            if (ink == WidgetInk.TIMER) return 0xFF30D158.toInt()
+            if (ink == WidgetInk.TIMER) return 0xFFECEEF2.toInt()
             val grey = (0.2126 * Color.red(ink.base) + .7152 * Color.green(ink.base) + .0722 * Color.blue(ink.base)).roundToInt()
             return Color.rgb(grey, grey, grey)
         }
         if (preset in setOf(WidgetPreset.SNOW, WidgetPreset.TRANSPARENT_LIGHT)) {
             return when {
                 ink == WidgetInk.BACKGROUND -> Color.WHITE
-                ink == WidgetInk.TIMER -> 0xFF0F8245.toInt()
-                ink == WidgetInk.ACCENT || ink == WidgetInk.PROGRESS || ink == WidgetInk.ICON -> 0xFF0066CC.toInt()
-                ink in mainRoles -> 0xFF141821.toInt()
-                ink in quietRoles -> 0xFF566073.toInt()
-                ink in panelRoles || ink in setOf(WidgetInk.BORDER, WidgetInk.TRACK, WidgetInk.DIVIDER) -> 0xFFE3E8F0.toInt()
+                ink == WidgetInk.TIMER -> 0xFF101216.toInt()
+                ink == WidgetInk.ACCENT || ink == WidgetInk.PROGRESS || ink == WidgetInk.ICON -> 0xFF101216.toInt()
+                ink in mainRoles -> 0xFF101216.toInt()
+                ink in quietRoles -> 0xFF4A4F5A.toInt()
+                ink in panelRoles || ink in setOf(WidgetInk.BORDER, WidgetInk.TRACK, WidgetInk.DIVIDER) -> 0xFFE3E6EC.toInt()
                 else -> ink.base
             }
         }
-        if (preset == WidgetPreset.TRANSPARENT) {
+        if (preset == WidgetPreset.TRANSPARENT || preset == WidgetPreset.TRANSPARENT_DARK) {
             return when {
-                ink == WidgetInk.TIMER -> 0xFF30D158.toInt()
-                ink in mainRoles -> Color.WHITE
-                ink in quietRoles -> 0xFFD2D7E0.toInt()
+                ink == WidgetInk.TIMER -> 0xFFECEEF2.toInt()
+                ink in mainRoles -> 0xFFECEEF2.toInt()
+                ink in quietRoles -> 0xFFB8BCC6.toInt()
+                ink == WidgetInk.DIVIDER -> 0x22FFFFFF
+                ink == WidgetInk.TRACK -> 0x28FFFFFF
                 else -> ink.base
             }
         }
         if (ink == WidgetInk.TIMER) {
-            return if (preset == WidgetPreset.EMERALD) 0xFF56DBAA.toInt() else 0xFF30D158.toInt()
+            return when (preset) {
+                WidgetPreset.EMERALD -> 0xFF56DBAA.toInt()
+                WidgetPreset.AMOLED, WidgetPreset.MINIMAL, WidgetPreset.GRAPHITE -> 0xFFECEEF2.toInt()
+                else -> 0xFF63C492.toInt()
+            }
         }
         if (ink == WidgetInk.BACKGROUND) return when (preset) {
             WidgetPreset.GRAPHITE -> 0xFF17191E.toInt()

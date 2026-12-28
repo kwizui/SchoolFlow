@@ -211,7 +211,7 @@ internal fun MeshAuthSheet(
                         horizontalArrangement = Arrangement.spacedBy(FlowSpace.compact)
                     ) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = c.accent)
-                        Text("Ожидание входа…", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = c.text)
+                        Text("Ожидание входа…", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = c.text)
                     }
                     MainButton(label = "Открыть браузер снова") {
                         DiaryCustomTabsLauncher.openOfficialPage(context.applicationContext ?: context, flowState.authorizeUrl)
@@ -227,7 +227,7 @@ internal fun MeshAuthSheet(
                         horizontalArrangement = Arrangement.spacedBy(FlowSpace.compact)
                     ) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = c.accent)
-                        Text("Подключение…", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = c.text)
+                        Text("Подключение…", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = c.text)
                     }
                 }
             }
@@ -240,14 +240,14 @@ internal fun MeshAuthSheet(
                         horizontalArrangement = Arrangement.spacedBy(FlowSpace.compact)
                     ) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = c.accent)
-                        Text("Загрузка данных…", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = c.text)
+                        Text("Загрузка данных…", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = c.text)
                     }
                 }
             }
 
             is DiaryAuthFlowState.Connected -> {
                 Panel {
-                    Text("Вход выполнен", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = c.green)
+                    Text("Вход выполнен", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = c.green)
                     Quiet("${flowState.displayName} · уроков: ${flowState.outcome.lessonsImported}, оценок: ${flowState.outcome.gradesAdded}, заданий: ${flowState.outcome.homeworkAdded}.")
                     MainButton(label = "Продолжить", onClick = onAuthenticated)
                 }
@@ -255,21 +255,21 @@ internal fun MeshAuthSheet(
 
             is DiaryAuthFlowState.AuthError -> {
                 Panel {
-                    Text("Ошибка входа", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = c.red)
+                    Text("Ошибка входа", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = c.red)
                     Quiet(flowState.message)
                 }
             }
 
             is DiaryAuthFlowState.OAuthNotConfigured -> {
                 Panel {
-                    Text("Не удалось начать вход", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = c.amber)
+                    Text("Не удалось начать вход", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = c.amber)
                     Quiet(flowState.reason)
                 }
             }
 
             is DiaryAuthFlowState.SessionExpired -> {
                 Panel {
-                    Text("Сессия истекла", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = c.amber)
+                    Text("Сессия истекла", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = c.amber)
                     Quiet(flowState.message)
                 }
             }
@@ -381,7 +381,7 @@ private fun MeshInAppWebViewDialog(
                     Text(
                         if (isCollege) "МЭШ · Колледж" else "МЭШ",
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                         color = c.text
                     )
                 }
@@ -655,7 +655,7 @@ private fun MeshQrLoginSection(
         Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(FlowSpace.compact)
     ) {
-        Text("Вход по QR-ссылке", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = c.text)
+        Text("Вход по QR-ссылке", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = c.text)
         Quiet("Отсканируйте QR телефоном или откройте ссылку на устройстве, где уже выполнен вход в МЭШ.")
 
         MainButton(
