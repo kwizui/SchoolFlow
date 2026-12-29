@@ -48,10 +48,10 @@ import app.schoolflow.domain.resolvePeriodForDate
 import app.schoolflow.domain.trend
 import java.math.BigInteger
 
-internal val JournalBackground = amoledColors.background
-internal val JournalText = amoledColors.text
-internal val JournalMuted = amoledColors.secondary
-internal val JournalBlue = amoledColors.accent
+internal val JournalBackground: Color @Composable get() = LocalFlow.current.background
+internal val JournalText: Color @Composable get() = LocalFlow.current.text
+internal val JournalMuted: Color @Composable get() = LocalFlow.current.secondary
+internal val JournalBlue: Color @Composable get() = LocalFlow.current.accent
 internal val journalGradeOrder = compareByDescending<GradeEntity> { it.hasKnownDate }
     .thenByDescending { it.epochDay }.thenByDescending { it.createdAt }.thenBy { it.id }
 
@@ -296,7 +296,7 @@ internal fun JournalScope(
     content: @Composable (SchoolData, List<PeriodFinalGradeEntity>, List<DiaryAccountEntity>, String?) -> Unit
 ) {
     val diary by aiVm.diaryState.collectAsStateWithLifecycle()
-    SchoolTheme(data.config.copy(theme = ThemeMode.AMOLED), applySystemBars = false) {
+    SchoolTheme(data.config, applySystemBars = false) {
         val currentLinks = data.journalLinks
         if (diary.ownerKey != ownerKey) {
             Box(Modifier.fillMaxSize().background(JournalBackground), contentAlignment = Alignment.Center) {

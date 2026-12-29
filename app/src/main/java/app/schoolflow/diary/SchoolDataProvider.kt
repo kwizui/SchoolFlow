@@ -424,7 +424,7 @@ abstract class AuthorizedMesRestProvider(
         val academicStartYear = if (today.monthValue >= 8) today.year else today.year - 1
         val marksFromStr = "$academicStartYear-08-01"
         val marksToStr = "${academicStartYear + 1}-08-31"
-        val hwFromStr = (if (range.scheduleOnly) range.from else today.minusDays(30)).toString()
+        val hwFromStr = (if (range.scheduleOnly) range.from else today.minusDays(60)).toString()
         val hwToStr = (if (range.scheduleOnly) range.to else today.plusDays(45)).toString()
         val visitsFromStr = today.minusDays(30).toString()
         val visitsToStr = today.toString()
@@ -1257,7 +1257,7 @@ abstract class AuthorizedMesRestProvider(
                 val markLessonRequests = marksArray.filterIsInstance<JsonObject>().mapNotNull { m ->
                     if (!m.meshStudentMatches(studentId) ||
                         (m["value"] as? JsonPrimitive).meshMarkValue() == null ||
-                        OctoDiaryCompatibleParser.extractTeacherFullName(m).isNotBlank()
+                        OctoDiaryCompatibleParser.extractMarkTeacherFullName(m).isNotBlank()
                     ) return@mapNotNull null
                     val id = m.firstValidNumericId("lesson_schedule_item_id", "schedule_item_id", "lesson_id", "schedule_lesson_id")
                         ?.takeIf { it !in eventCoveredIds } ?: return@mapNotNull null
@@ -1497,23 +1497,46 @@ abstract class AuthorizedMesRestProvider(
                 call.execute().use { resp ->
                     if (resp.code == 429) {
                         MeshAntiFraudGuard.recordRateLimit(resp.header("Retry-After"), host = addMatUrl)
+                        app.schoolflow.diary.session.SessionDiagnostics.record(
+                            category = app.schoolflow.diary.session.SessionDiagnosticCategory.CDZ_ISOLATION,
+                            code = "ADD_MAT_HTTP_429"
+                        )
                         return@use emptyList()
                     }
-                    if (!resp.isSuccessful) return@use emptyList()
+                    if (!resp.isSuccessful) {
+                        app.schoolflow.diary.session.SessionDiagnostics.record(
+                            category = app.schoolflow.diary.session.SessionDiagnosticCategory.CDZ_ISOLATION,
+                            code = "ADD_MAT_HTTP_${resp.code}"
+                        )
+                        return@use emptyList()
+                    }
                     MeshCdzApiClient.parseAdditionalMaterialsResponseStrict(resp.body?.string().orEmpty())
                 }
-            }.getOrDefault(emptyList())
+            }.getOrElse { err ->
+                app.schoolflow.diary.session.SessionDiagnostics.record(
+                    category = app.schoolflow.diary.session.SessionDiagnosticCategory.CDZ_ISOLATION,
+                    code = "ADD_MAT_ERR",
+                    detail = err.javaClass.simpleName
+                )
+                emptyList()
+            }
             parsed.forEach { dMat -> detailedByUuid[dMat.uuid.lowercase()] = dMat }
         }
         if (detailedByUuid.isEmpty()) return homeworks
 
         val launchPrefix = if (isCollege) "api/profeducation" else "api/ej"
         var launchLookups = 0
+        val maxLaunchLookups = 45
         val launchCache = HashMap<String, String>()
+
+        fun hasSignedParams(url: String): Boolean =
+            url.contains("registration=", ignoreCase = true) || url.contains("context=", ignoreCase = true)
 
         fun resolveSignedLaunch(materialUuid: String, entryId: Long?): String? {
             val remainingMs = deadlineMs - System.currentTimeMillis()
-            if (entryId == null || entryId <= 0L || launchLookups >= 15 || MeshAntiFraudGuard.isRateLimited(host = secondaryBaseUrl) || remainingMs < 2_500L) return null
+            if (entryId == null || entryId <= 0L || launchLookups >= maxLaunchLookups ||
+                MeshAntiFraudGuard.isRateLimited(host = secondaryBaseUrl) || remainingMs < 2_000L
+            ) return null
             val cacheKey = "${materialUuid.lowercase()}|$entryId"
             launchCache[cacheKey]?.let { return it }
             launchLookups++
@@ -1537,7 +1560,17 @@ abstract class AuthorizedMesRestProvider(
                 call.execute().use { resp ->
                     if (resp.code == 429) {
                         MeshAntiFraudGuard.recordRateLimit(resp.header("Retry-After"), host = launchUrl)
+                        app.schoolflow.diary.session.SessionDiagnostics.record(
+                            category = app.schoolflow.diary.session.SessionDiagnosticCategory.CDZ_ISOLATION,
+                            code = "LAUNCH_HTTP_429"
+                        )
                         return@use null
+                    }
+                    if (resp.code >= 400) {
+                        app.schoolflow.diary.session.SessionDiagnostics.record(
+                            category = app.schoolflow.diary.session.SessionDiagnosticCategory.CDZ_ISOLATION,
+                            code = "LAUNCH_HTTP_${resp.code}"
+                        )
                     }
                     MeshCdzApiClient.extractLaunchUrlCandidate(
                         location = resp.header("Location"),
@@ -1545,25 +1578,61 @@ abstract class AuthorizedMesRestProvider(
                         baseSchoolUrl = secondaryBaseUrl
                     )
                 }
-            }.getOrNull()
+            }.getOrElse { err ->
+                app.schoolflow.diary.session.SessionDiagnostics.record(
+                    category = app.schoolflow.diary.session.SessionDiagnosticCategory.CDZ_ISOLATION,
+                    code = "LAUNCH_ERR",
+                    detail = err.javaClass.simpleName
+                )
+                null
+            }
             if (!found.isNullOrBlank()) launchCache[cacheKey] = found
             return found
         }
 
-        val updated = homeworks.map { el ->
-            val hw = el as? JsonObject ?: return@map el
+        // Prioritize incomplete and most-recent past digital homeworks first so launch budget
+        // is NEVER starved by older already-completed entries at the start of the sync window.
+        val today = LocalDate.now(meshScheduleZone)
+        val priorityOrder = homeworks.indices.sortedWith(
+            compareBy<Int>(
+                { idx ->
+                    val hw = homeworks[idx] as? JsonObject
+                    val done = hw?.scalar("is_done")?.equals("true", true) == true
+                    if (done) 1 else 0
+                },
+                { idx ->
+                    val hw = homeworks[idx] as? JsonObject
+                    val d = hw?.scalar("date")?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                    if (d == null) Long.MAX_VALUE / 2 else kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(today, d))
+                },
+                { idx -> -idx }
+            )
+        )
+        val updatedElements = homeworks.toMutableList()
+        for (idx in priorityOrder) {
+            val el = updatedElements[idx]
+            val hw = el as? JsonObject ?: continue
             val hwRefs = MeshCdzApiClient.extractMaterialRefsFromHomeworkObject(hw)
-            if (hwRefs.isEmpty()) return@map el
+            if (hwRefs.isEmpty()) continue
             val entryId = hw.scalar("homework_entry_id")?.toLongOrNull()?.takeIf { it > 0L }
             val existingMats = (hw["materials"] as? JsonArray).orEmpty().toMutableList()
             var changed = false
             hwRefs.forEach { ref ->
                 val detailed = detailedByUuid[ref.uuid.lowercase()] ?: return@forEach
                 val isDigital = detailed.isDigitalTest || ref.selectedMode.equals("execute", ignoreCase = true)
-                val signedLaunch = if (isDigital) resolveSignedLaunch(detailed.uuid, ref.homeworkEntryId ?: entryId) else null
+                val existingUrl = existingMats.filterIsInstance<JsonObject>()
+                    .firstOrNull { it.scalar("uuid")?.equals(detailed.uuid, ignoreCase = true) == true }
+                    ?.scalar("url").orEmpty()
+                val alreadySigned = hasSignedParams(existingUrl) || hasSignedParams(detailed.bestLaunchUrl.orEmpty())
+                val signedLaunch = if (isDigital && !alreadySigned) {
+                    resolveSignedLaunch(detailed.uuid, ref.homeworkEntryId ?: entryId)
+                } else null
                 val finalUrl = signedLaunch
+                    ?: existingUrl.takeIf(::hasSignedParams)
                     ?: detailed.bestLaunchUrl
-                    ?: if (isDigital) "${MeshCdzSessionManager.EOM_BASE}/cms/materials/${detailed.uuid}/launch" else ""
+                    ?: if (isDigital && MeshCdzApiClient.isUuid(detailed.uuid)) {
+                        "${MeshCdzSessionManager.EOM_BASE}/cms/materials/${detailed.uuid}/launch"
+                    } else ""
                 val enrichedObj = buildJsonObject {
                     put("uuid", detailed.uuid)
                     put("title", detailed.title.ifBlank { detailed.typeName.ifBlank { if (isDigital) "Цифровое задание" else "Материал" } })
@@ -1597,9 +1666,11 @@ abstract class AuthorizedMesRestProvider(
                 }
                 changed = true
             }
-            if (!changed) el else JsonObject(hw + ("materials" to JsonArray(existingMats)))
+            if (changed) {
+                updatedElements[idx] = JsonObject(hw + ("materials" to JsonArray(existingMats)))
+            }
         }
-        return JsonArray(updated)
+        return JsonArray(updatedElements)
     }
 
     private fun getJson(

@@ -1,4 +1,4 @@
-﻿"""Skull Flow 2.3.10 Alpha backend tests: cdz-v2 prompt and /v1/cdz/verify contract verifier."""
+"""Skull Flow 2.3.10 Alpha backend tests: cdz-v2 prompt and /v1/cdz/verify contract verifier."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from sf_backend.cdz_verifier import verify_cdz_answer_payload
 
 class Release2310BackendTests(unittest.TestCase):
     def test_version_and_prompt_v2(self) -> None:
-        self.assertEqual(sf.SERVER_VERSION, "2.9.2-beta")
+        self.assertEqual(sf.SERVER_VERSION, "2.9.7-rc3")
         ver, prompt = sf.get_cdz_system_prompt()
         self.assertEqual(ver, "cdz-v2")
         self.assertIn("одного объяснения недостаточно", prompt)

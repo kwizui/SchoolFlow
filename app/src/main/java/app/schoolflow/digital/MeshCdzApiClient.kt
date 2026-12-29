@@ -36,6 +36,7 @@ import javax.inject.Singleton
 
 open class MeshCdzException(message: String, cause: Throwable? = null) : Exception(message, cause)
 class MeshCdzAuthRequiredException(message: String, cause: Throwable? = null) : MeshCdzException(message, cause)
+class MeshCdzServerLockedException(val httpCode: Int, val serverCode: String, message: String) : MeshCdzException(message)
 class MeshCdzInvalidLaunchLinkException(message: String) : MeshCdzException(message)
 class MeshCdzNetworkException(message: String, cause: Throwable? = null) : MeshCdzException(message, cause)
 class MeshCdzServiceUnavailableException(val httpCode: Int, message: String, cause: Throwable? = null) : MeshCdzException(message, cause)
@@ -112,6 +113,8 @@ class MeshCdzApiClient internal constructor(
                 throw err
             } catch (err: MeshCdzServiceUnavailableException) {
                 throw err
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 null
             }
@@ -235,6 +238,8 @@ class MeshCdzApiClient internal constructor(
                         throw err
                     } catch (err: MeshCdzServiceUnavailableException) {
                         throw err
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
                     } catch (_: Exception) {
                         null
                     }
@@ -258,6 +263,8 @@ class MeshCdzApiClient internal constructor(
                         throw err
                     } catch (err: MeshCdzServiceUnavailableException) {
                         throw err
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
                     } catch (_: Exception) {
                         null
                     }
@@ -274,6 +281,8 @@ class MeshCdzApiClient internal constructor(
                         throw err
                     } catch (err: MeshCdzServiceUnavailableException) {
                         throw err
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
                     } catch (_: Exception) {
                         null
                     }
@@ -343,6 +352,21 @@ class MeshCdzApiClient internal constructor(
                         }
                         if (summary.testSpecificationId.isNotBlank()) {
                             currentUrl = "$secureBase/challenge/specification/${summary.testSpecificationId}/preview?mode=default"
+                            continue
+                        }
+                        val nextCandidate = summary.candidateUrls
+                            .mapNotNull { resolveRelativeUrl(currentUrl, it) }
+                            .firstOrNull { cand ->
+                                cand !in visited &&
+                                    isAllowedMosCredentialUrl(cand) &&
+                                    (isResolvedNativeTarget(cand) || isResolvableNativeUrl(cand))
+                            }
+                        if (nextCandidate != null) {
+                            updateDonor(nextCandidate)
+                            if (isResolvedNativeTarget(nextCandidate)) {
+                                return@withContext mergeQueryParamsIfMissing(nextCandidate, lrsDonor)
+                            }
+                            currentUrl = cmsMaterialLaunchCandidate(nextCandidate, eomBaseUrl) ?: nextCandidate
                             continue
                         }
                         if (!summary.isInteractiveTest) {
@@ -560,8 +584,8 @@ class MeshCdzApiClient internal constructor(
         val studentId = account.externalStudentId.takeIf { it.isNotBlank() } ?: tokens.profileId
         if (!tokens.isCollege && studentId.isNotBlank()) {
             val center = dueEpochDay?.takeIf { it > 0L }?.let { LocalDate.ofEpochDay(it) } ?: LocalDate.now()
-            val fromStr = center.minusDays(21).toString()
-            val toStr = center.plusDays(21).toString()
+            val fromStr = center.minusDays(30).toString()
+            val toStr = center.plusDays(30).toString()
             val webHwUrl = "$baseUrl/api/family/web/v1/homeworks?student_id=$studentId&from=$fromStr&to=$toStr"
             val bearer = tokens.accessToken.removePrefix("Bearer ").trim()
             val webReq = Request.Builder()
@@ -597,13 +621,13 @@ class MeshCdzApiClient internal constructor(
                         emptyList()
                     }
                     val bestMat = detailedList.firstOrNull { mat ->
-                        resolvedUuid != null && mat.uuid.equals(resolvedUuid, ignoreCase = true)
+                        mat.uuid.equals(resolvedUuid, ignoreCase = true)
                     } ?: detailedList.firstOrNull()
                     if (bestMat != null) {
                         val direct = bestMat.bestLaunchUrl
                         if (!direct.isNullOrBlank()) fallbackCandidateUrl = direct
                     }
-                    if (resolvedUuid != null && resolvedEntryId != null && resolvedEntryId > 0L) {
+                    if (resolvedEntryId != null && resolvedEntryId > 0L) {
                         val signed = fetchHomeworkLaunchUrl(ownerKey, resolvedUuid, resolvedEntryId)
                         if (!signed.isNullOrBlank()) return@withContext signed
                     }
@@ -656,20 +680,40 @@ class MeshCdzApiClient internal constructor(
             forceRefresh = forceRefresh
         )
 
+    /** Read-only specification preview for CMS materials exposing `test_specification_id`. */
+    suspend fun fetchSpecPreview(ownerKey: String, specId: String): JsonObject =
+        withContext(Dispatchers.IO) {
+            if (specId.isBlank() || !specId.all(Char::isDigit)) {
+                throw MeshCdzUnsupportedExternalException("Некорректный идентификатор спецификации.", "")
+            }
+            val pageUrl = "${eomBaseUrl.trimEnd('/')}/exam/"
+            val url = "$secureBase/challenge/specification/$specId/preview?mode=default"
+            val result = executeWithTransientRetry {
+                executeWithSessionRetry(ownerKey, pageUrl) { auth ->
+                    buildRequest(url, auth, pageUrl, contentType = "application/json")
+                }
+            }
+            throwIfLockedOrAuthOrUnavailable(result.code, result.body, "specPreview")
+            parseJsonObjectStrict(result.body, "спецификации ЦДЗ")
+        }
+
     /** Non-fatal read-only challenge metadata (`last_attempt_id`, `number_of_attempt`, `allowed_tries`). */
     suspend fun challengeInfo(ownerKey: String, challenge: String, pageUrl: String): JsonObject =
         withContext(Dispatchers.IO) {
             val url = "$secureBase/challenge/$challenge/info"
-            val result = executeWithSessionRetry(ownerKey, pageUrl) { auth ->
-                buildRequest(url, auth, pageUrl, contentType = "application/json")
+            val result = executeWithTransientRetry {
+                executeWithSessionRetry(ownerKey, pageUrl) { auth ->
+                    buildRequest(url, auth, pageUrl, contentType = "application/json")
+                }
             }
-            if (result.code == 401 || result.code == 403) {
-                throw MeshCdzAuthRequiredException("Сессия Библиотеки МЭШ истекла. Повторите вход.")
-            }
-            if (result.code == 429 || result.code >= 500) {
-                throw MeshCdzServiceUnavailableException(result.code, "Библиотека МЭШ временно недоступна. Попробуйте позже.")
-            }
-            parseJsonObjectStrict(result.body, "информации о ЦДЗ")
+            throwIfLockedOrAuthOrUnavailable(result.code, result.body, "challengeInfo")
+            val infoObj = parseJsonObjectStrict(result.body, "информации о ЦДЗ")
+            val availUntil = (infoObj["available_until"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            val taskTotal = (infoObj["task_total_count"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            val numAtt = (infoObj["number_of_attempt"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            val allowed = (infoObj["allowed_tries"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            logDiagnostic("challengeInfo total=$taskTotal attempts=$numAtt allowed=$allowed hasUntil=${availUntil.isNotBlank()} keys=${infoObj.keys.joinToString(",")}")
+            infoObj
         }
 
     /** Starts or resumes an official attempt. MUST only be called after explicit user action. */
@@ -741,17 +785,17 @@ class MeshCdzApiClient internal constructor(
             .addFormDataPart("request", "blob", requestJson.toRequestBody("application/json".toMediaType()))
             .build()
         val url = "$secureBase/challenge/task/answer"
-        val result = executeWithSessionRetry(ownerKey, pageUrl) { auth ->
-            buildRequest(url, auth, pageUrl, contentType = null) {
-                post(multipart)
+        val result = executeWithTransientRetry {
+            executeWithSessionRetry(ownerKey, pageUrl) { auth ->
+                buildRequest(url, auth, pageUrl, contentType = null) {
+                    post(multipart)
+                }
             }
         }
-        if (result.code == 401 || result.code == 403) {
-            throw MeshCdzAuthRequiredException("Сессия Библиотеки МЭШ истекла. Повторите вход.")
-        }
+        throwIfLockedOrAuthOrUnavailable(result.code, result.body, "saveAnswer")
         if (result.code !in 200..299) {
-            logDiagnostic("saveAnswer HTTP ${result.code}: ${sanitizeErrorForUi(result.body)}")
-            throw MeshCdzException("Не удалось сохранить ответ. Попробуйте ещё раз.")
+            logDiagnostic("saveAnswer HTTP ${result.code}")
+            throw MeshCdzException("Не удалось сохранить ответ (HTTP ${result.code}). Попробуйте ещё раз.")
         }
     }
 
@@ -765,35 +809,31 @@ class MeshCdzApiClient internal constructor(
             put("challenge_id", challenge.toLongOrNull() ?: 0L)
         }.toString()
         val url = "$secureBase/challenge/$challenge/complete_attempt"
+        // Never blindly retry complete_attempt on ambiguous network drop (double-submit safety).
         val result = executeWithSessionRetry(ownerKey, pageUrl) { auth ->
             buildRequest(url, auth, pageUrl, contentType = "application/json") {
                 post(bodyStr.toRequestBody("application/json".toMediaType()))
             }
         }
-        if (result.code == 401 || result.code == 403) {
-            throw MeshCdzAuthRequiredException("Сессия Библиотеки МЭШ истекла. Повторите вход.")
-        }
+        throwIfLockedOrAuthOrUnavailable(result.code, result.body, "completeAttempt")
         if (result.code !in 200..299) {
-            logDiagnostic("completeAttempt HTTP ${result.code}: ${sanitizeErrorForUi(result.body)}")
-            throw MeshCdzException("Не удалось завершить попытку. Попробуйте ещё раз.")
+            logDiagnostic("completeAttempt HTTP ${result.code}")
+            throw MeshCdzException("Не удалось завершить попытку (HTTP ${result.code}). Попробуйте ещё раз.")
         }
     }
 
     suspend fun attemptResult(ownerKey: String, challenge: String, attemptId: Long, pageUrl: String): JsonObject =
         withContext(Dispatchers.IO) {
             val url = "$secureBase/challenge/$challenge/attempt/$attemptId/result"
-            val result = executeWithSessionRetry(ownerKey, pageUrl) { auth ->
-                buildRequest(url, auth, pageUrl, contentType = "application/json")
+            val result = executeWithTransientRetry {
+                executeWithSessionRetry(ownerKey, pageUrl) { auth ->
+                    buildRequest(url, auth, pageUrl, contentType = "application/json")
+                }
             }
-            if (result.code == 401 || result.code == 403) {
-                throw MeshCdzAuthRequiredException("Сессия Библиотеки МЭШ истекла. Повторите вход.")
-            }
-            if (result.code == 429 || result.code >= 500) {
-                throw MeshCdzServiceUnavailableException(result.code, "Сервис результатов временно недоступен. Попробуйте позже.")
-            }
+            throwIfLockedOrAuthOrUnavailable(result.code, result.body, "attemptResult")
             if (result.code !in 200..299) {
                 logDiagnostic("attemptResult HTTP ${result.code}")
-                throw MeshCdzException("Не удалось загрузить результат. Попробуйте позже.")
+                throw MeshCdzException("Не удалось загрузить результат (HTTP ${result.code}). Попробуйте позже.")
             }
             parseJsonObjectStrict(result.body, "официального результата")
         }
@@ -801,12 +841,12 @@ class MeshCdzApiClient internal constructor(
     suspend fun attemptHistory(ownerKey: String, challenge: String, pageUrl: String): JsonObject =
         withContext(Dispatchers.IO) {
             val mineUrl = "$secureBase/challenge/$challenge/assignments/my"
-            val mine = executeWithSessionRetry(ownerKey, pageUrl) { auth ->
-                buildRequest(mineUrl, auth, pageUrl, contentType = "application/json")
+            val mine = executeWithTransientRetry {
+                executeWithSessionRetry(ownerKey, pageUrl) { auth ->
+                    buildRequest(mineUrl, auth, pageUrl, contentType = "application/json")
+                }
             }
-            if (mine.code == 401 || mine.code == 403) {
-                throw MeshCdzAuthRequiredException("Сессия Библиотеки МЭШ истекла. Повторите вход.")
-            }
+            throwIfLockedOrAuthOrUnavailable(mine.code, mine.body, "attemptHistory", allow500Fallback = true)
             if (mine.code !in 200..299) {
                 if (mine.code == 404 || mine.code == 500) {
                     val info = runCatching { challengeInfo(ownerKey, challenge, pageUrl) }.getOrNull()
@@ -889,13 +929,16 @@ class MeshCdzApiClient internal constructor(
             throw MeshCdzParseException("Пустой ответ структуры материала МЭШ.")
         }
         val summary = app.schoolflow.digital.engine.CdzNormalizer.extractCmsMaterialMeta(parsed)
+        val cmKeys = (parsed["custom_meta"] as? JsonObject)?.keys?.take(20)?.joinToString(",").orEmpty()
+        val bt = (parsed["business_type"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val ot = (parsed["opening_type"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         logDiagnostic(
-            "cms_v5_meta_strict type=${summary.type.ifBlank { "none" }} " +
+            "cms_v5_meta_strict type=${summary.type.ifBlank { "none" }} bt=$bt ot=$ot " +
                 "hasChallenge=${summary.challengeId.isNotBlank()} " +
                 "hasSpec=${summary.testSpecificationId.isNotBlank()} " +
                 "isTest=${summary.isInteractiveTest} " +
                 "urls=${summary.candidateUrls.size} " +
-                "keys=${parsed.keys.take(15).joinToString(",")}"
+                "cmKeys=$cmKeys"
         )
         parsed
     }
@@ -951,9 +994,13 @@ class MeshCdzApiClient internal constructor(
             // HARD ISOLATION: refresh EOM session at most once strictly on HTTP 401.
             // Never invalidate & force-rebootstrap OAuth on HTTP 403 (permissions) or HTTP 500 (server error).
             401 -> {
-                sessionManager.invalidate(ownerKey)
-                auth = ensureSession(ownerKey, pageUrl, forceRefresh = true)
+                auth = sessionManager.ensureSession(
+                    ownerKey, referer = pageUrl.ifBlank { eomBaseUrl.trimEnd('/') + "/exam/" },
+                    sharingKey = queryParamFromUrl(pageUrl, "sharing_key"),
+                    forceRefresh = true, rejected = auth
+                )
                 result = executeOnce(requestFactory(auth))
+                if (result.code == 401) sessionManager.discardRejected(ownerKey, auth)
             }
         }
         return result
@@ -1080,8 +1127,16 @@ class MeshCdzApiClient internal constructor(
         ) {
             res = perform("{}".toRequestBody("application/json".toMediaType()), "application/json")
         }
-        if (res.code == 401 || res.code == 403) {
+        if (res.code == 401) {
             throw MeshCdzAuthRequiredException("Требуется повторный вход в МЭШ.")
+        }
+        val lockedStart = classifyLockedResponse(res.code, res.body.ifBlank { firstErr })
+        if (lockedStart != null) {
+            logDiagnostic("startAttempt locked HTTP ${res.code} code=${lockedStart.first}")
+            throw MeshCdzServerLockedException(res.code, lockedStart.first, lockedStart.second)
+        }
+        if (res.code == 403) {
+            throw MeshCdzAuthRequiredException("Доступ к запуску попытки МЭШ не подтверждён.")
         }
         if (res.code == 429 || res.code >= 500) {
             throw MeshCdzServiceUnavailableException(res.code, "Сервис МЭШ временно недоступен. Попробуйте позже.")
@@ -1097,10 +1152,67 @@ class MeshCdzApiClient internal constructor(
                     "Ссылка на задание устарела. Обновите домашнее задание и попробуйте снова."
                 )
             }
-            logDiagnostic("startAttempt HTTP ${res.code}: ${sanitizeErrorForUi(res.body.ifBlank { firstErr })}")
-            throw MeshCdzException("Не удалось начать попытку. Попробуйте ещё раз.")
+            logDiagnostic("startAttempt HTTP ${res.code}")
+            throw MeshCdzException("Не удалось начать попытку (HTTP ${res.code}). Попробуйте ещё раз.")
         }
         return parseJsonObjectStrict(res.body, "запуска попытки ЦДЗ")
+    }
+
+    private suspend fun executeWithTransientRetry(
+        maxRetries: Int = 2,
+        baseDelayMs: Long = 300L,
+        block: suspend () -> HttpResult
+    ): HttpResult {
+        var attempt = 0
+        while (true) {
+            try {
+                val res = block()
+                if (res.code in 500..599 && attempt < maxRetries) {
+                    logDiagnostic("transient HTTP ${res.code} retry=${attempt + 1}")
+                    kotlinx.coroutines.delay(baseDelayMs * (1L shl attempt))
+                    attempt++
+                    continue
+                }
+                return res
+            } catch (e: IOException) {
+                if (attempt >= maxRetries) {
+                    throw MeshCdzNetworkException("Нет связи с сервером МЭШ. Проверьте подключение.", e)
+                }
+                logDiagnostic("transient IO retry=${attempt + 1} err=${e.javaClass.simpleName}")
+                kotlinx.coroutines.delay(baseDelayMs * (1L shl attempt))
+                attempt++
+            }
+        }
+    }
+
+    private fun throwIfLockedOrAuthOrUnavailable(
+        code: Int,
+        body: String,
+        op: String,
+        allow500Fallback: Boolean = false
+    ) {
+        if (code == 401) {
+            throw MeshCdzAuthRequiredException("Сессия Библиотеки МЭШ истекла. Повторите вход.")
+        }
+        val locked = classifyLockedResponse(code, body)
+        if (locked != null) {
+            logDiagnostic("$op locked HTTP $code code=${locked.first}")
+            throw MeshCdzServerLockedException(code, locked.first, locked.second)
+        }
+        if (code == 403) {
+            logDiagnostic("$op forbidden HTTP 403")
+            throw MeshCdzServerLockedException(
+                403,
+                "forbidden",
+                "Доступ к этому заданию ограничен на стороне МЭШ (HTTP 403)."
+            )
+        }
+        if (code == 429) {
+            throw MeshCdzServiceUnavailableException(429, "МЭШ временно ограничил частоту запросов. Попробуйте позже.")
+        }
+        if (!allow500Fallback && code >= 500) {
+            throw MeshCdzServiceUnavailableException(code, "Библиотека МЭШ временно недоступна (HTTP $code). Попробуйте позже.")
+        }
     }
 
     private fun isEomHost(url: String): Boolean = runCatching {
@@ -1690,6 +1802,26 @@ class MeshCdzApiClient internal constructor(
                         rawError.contains("недействительн", ignoreCase = true))
                 )
 
+        internal fun classifyLockedResponse(code: Int, rawBody: String): Pair<String, String>? {
+            if (code !in listOf(403, 409, 422, 423)) return null
+            val low = rawBody.lowercase()
+            val deadlineMarkers = listOf("deadline", "expired", "overdue", "срок", "истек", "истёк", "время вышло", "закрыт")
+            val triesMarkers = listOf("allowed_tries", "no tries", "max attempt", "attempts exceeded", "попытк", "исчерп")
+            val conflictMarkers = listOf("already completed", "already finished", "attempt closed", "завершен", "завершён", "конфликт")
+            return when {
+                code == 422 && isInvalidLaunchLink422(code, rawBody) -> null
+                deadlineMarkers.any { it in low } ->
+                    "deadline_locked" to "Срок сдачи задания истёк на стороне сервера МЭШ (HTTP $code)."
+                triesMarkers.any { it in low } ->
+                    "tries_exhausted" to "Исчерпаны доступные попытки на стороне МЭШ (HTTP $code)."
+                code == 409 || conflictMarkers.any { it in low } ->
+                    "attempt_conflict" to "Попытка уже завершена или заблокирована на стороне МЭШ (HTTP $code)."
+                code == 423 ->
+                    "locked" to "Задание заблокировано на стороне сервера МЭШ (HTTP 423)."
+                else -> null
+            }
+        }
+
         private fun hasFullLrsParams(url: String): Boolean =
             url.contains("context=", ignoreCase = true) &&
                 url.contains("registration=", ignoreCase = true) &&
@@ -1706,10 +1838,5 @@ class MeshCdzApiClient internal constructor(
             }
         }.getOrNull()
 
-        private fun sanitizeErrorForUi(raw: String): String =
-            DigitalAssignmentValidator.stripSensitiveTokens(raw)
-                .replace("\n", " ")
-                .trim()
-                .take(180)
     }
 }

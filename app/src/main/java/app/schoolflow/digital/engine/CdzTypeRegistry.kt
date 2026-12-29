@@ -4,6 +4,7 @@ import app.schoolflow.digital.DigitalAnswer
 import app.schoolflow.digital.DigitalAssignmentValidator
 import app.schoolflow.digital.DigitalBlankSlot
 import app.schoolflow.digital.DigitalGridSchema
+import app.schoolflow.digital.DigitalImagePosition
 import app.schoolflow.digital.DigitalMatchingPair
 import app.schoolflow.digital.DigitalOrderGroup
 import app.schoolflow.digital.DigitalQuestion
@@ -31,6 +32,7 @@ data class CdzParseContext(
 
 /** Parsed type-specific payload produced by a handler before normalization. */
 data class CdzParsedQuestionDetails(
+    val backgroundImage: CdzContent.Image? = null,
     val options: List<DigitalQuestionOption> = emptyList(),
     val matchingSources: List<DigitalQuestionOption> = emptyList(),
     val matchingTargets: List<DigitalQuestionOption> = emptyList(),
@@ -123,7 +125,7 @@ class CdzTypeRegistry private constructor(
         handlerForRawType(rawType)?.supportLevel ?: CdzFormatSupportLevel.UNSUPPORTED
 
     fun isSupportedInteractive(question: DigitalQuestion): Boolean =
-        byLegacyType[question.type]?.isSupportedInteractive(question) ?: false
+        handlerForQuestion(question).isSupportedInteractive(question)
 
     fun validate(question: DigitalQuestion, answer: DigitalAnswer): FormatValidationResult {
         if (answer is DigitalAnswer.Empty) {
@@ -162,6 +164,7 @@ class CdzTypeRegistry private constructor(
                 MatchingHandler,
                 OrderingHandler,
                 GroupsHandler,
+                ImageGapHandler,
                 TableInputHandler,
                 GridInputHandler,
                 FillBlanksHandler,
@@ -475,6 +478,25 @@ private object MatchingHandler : CdzQuestionTypeHandler {
         }
         return if (map.isEmpty()) null else DigitalAnswer.Matching(map)
     }
+
+    override fun formatResultSummary(payload: JsonObject, optionMap: Map<String, String>): String? {
+        val pairs = payload["match"] as? JsonObject ?: return null
+        return pairs.mapNotNull { (source, targets) ->
+            formatOptionList(optionMap[source], targets, optionMap)
+        }.joinToString("\n").ifBlank { null }
+    }
+}
+
+private fun formatOptionList(
+    label: String?,
+    ids: kotlinx.serialization.json.JsonElement?,
+    options: Map<String, String>
+): String? {
+    if (label.isNullOrBlank()) return null
+    val values = (ids as? JsonArray).orEmpty().mapNotNull {
+        options[(it as? JsonPrimitive)?.contentOrNull]?.takeIf(String::isNotBlank)
+    }
+    return if (values.isEmpty()) null else "$label → ${values.joinToString(", ")}"
 }
 
 private object OrderingHandler : CdzQuestionTypeHandler {
@@ -632,6 +654,108 @@ private object GroupsHandler : CdzQuestionTypeHandler {
             if (ids.isNotEmpty()) map[gId] = ids
         }
         return if (map.isEmpty()) null else DigitalAnswer.Groups(map)
+    }
+
+    override fun formatResultSummary(payload: JsonObject, optionMap: Map<String, String>): String? =
+        (payload["groups"] as? JsonArray).orEmpty().mapNotNull { item ->
+            val group = item as? JsonObject ?: return@mapNotNull null
+            formatOptionList(optionMap[group.str("group_id")], group["options_ids"], optionMap)
+        }.joinToString("\n").ifBlank { null }
+}
+
+/** Image positions have independent option sets, even when their labels are identical. */
+private object ImageGapHandler : CdzQuestionTypeHandler {
+    override val id = "image_gap_match"
+    override val category = CdzQuestionCategory.GROUPS
+    override val legacyType = DigitalQuestionType.GROUPS
+    override val rawTypeIds = setOf("answer/gap/match/background/image")
+    override val supportLevel = CdzFormatSupportLevel.PARTIAL
+
+    override fun parseDetails(context: CdzParseContext): CdzParsedQuestionDetails {
+        val unsupported = CdzParsedQuestionDetails(forceUnsupported = true)
+        val image = context.answerObj["background_image"] as? JsonObject ?: return unsupported
+        val url = MeshCdzParser.cdzAbsoluteUrl(image.str("relative_url").ifBlank { image.str("preview_url") })
+        if (!DigitalAssignmentValidator.isSafeHttpsUrl(url)) return unsupported
+        val gaps = context.answerObj["image_gaps_positions"] as? JsonArray ?: return unsupported
+        val options = context.parsedOptions.associateBy { it.id }
+        val seen = mutableSetOf<String>()
+        val headers = gaps.mapIndexed { index, el ->
+            val gap = el as? JsonObject ?: return unsupported
+            val id = gap.str("position_id")
+            if (id.isBlank() || !seen.add(id)) return unsupported
+            val coords = gap["coordinates"] as? JsonObject ?: return unsupported
+            val x = coords.str("x_coordinate").toFloatOrNull()?.takeIf { it in 0f..100f } ?: return unsupported
+            val y = coords.str("y_coordinate").toFloatOrNull()?.takeIf { it in 0f..100f } ?: return unsupported
+            val ids = (gap["option_ids"] as? JsonArray).orEmpty().map {
+                (it as? JsonPrimitive)?.contentOrNull ?: return unsupported
+            }.distinct()
+            if (ids.isEmpty() || ids.any { options[it]?.text.isNullOrBlank() }) return unsupported
+            // In select mode match_max can be 1 even for multiple-choice checkboxes.
+            val limit = when (gap.str("select_mode")) {
+                "radio" -> 1
+                "checkbox" -> ids.size
+                else -> return unsupported
+            }
+            DigitalQuestionOption(
+                id = id, text = "Область ${index + 1}", isGroupHeader = true,
+                imagePosition = DigitalImagePosition(x, y, ids, limit)
+            )
+        }
+        if (headers.isEmpty()) return unsupported
+        return CdzParsedQuestionDetails(
+            backgroundImage = CdzContent.Image(url, altText = image.str("description")),
+            groupHeaders = headers, options = context.parsedOptions
+        )
+    }
+
+    override fun isSupportedInteractive(question: DigitalQuestion) =
+        question.groupHeaders.isNotEmpty() && question.groupHeaders.all { it.imagePosition != null }
+
+    override fun validate(question: DigitalQuestion, answer: DigitalAnswer): FormatValidationResult {
+        val selected = (answer as? DigitalAnswer.Groups)?.assignments.orEmpty()
+        if (!isSupportedInteractive(question) || selected.keys != question.groupHeaders.map { it.id }.toSet()) {
+            return FormatValidationResult(false, "Заполните все области изображения")
+        }
+        for (header in question.groupHeaders) {
+            val position = requireNotNull(header.imagePosition)
+            val ids = selected.getValue(header.id)
+            if (ids.size !in 1..position.maxSelections || !position.optionIds.containsAll(ids)) {
+                return FormatValidationResult(false, "Проверьте выбранные варианты для области изображения")
+            }
+        }
+        return FormatValidationResult(true)
+    }
+
+    override fun serialize(question: DigitalQuestion, answer: DigitalAnswer): JsonObject? {
+        if (!validate(question, answer).isValid) return null
+        val groups = (answer as DigitalAnswer.Groups).assignments
+        return buildJsonObject {
+            put("@answer_type", rawTypeIds.single())
+            put("position_answer", buildJsonArray {
+                for (header in question.groupHeaders) {
+                    for (id in groups.getValue(header.id)) add(buildJsonObject {
+                        put("position_id", header.id)
+                        put("option_id", id)
+                    })
+                }
+            })
+        }
+    }
+
+    override fun deserialize(question: DigitalQuestion, payload: JsonObject): DigitalAnswer? {
+        val positions = question.groupHeaders.associate { it.id to it.imagePosition }
+        val groups = linkedMapOf<String, MutableSet<String>>()
+        for (el in payload["position_answer"] as? JsonArray ?: return null) {
+            val pair = el as? JsonObject ?: return null
+            val id = pair.str("position_id")
+            val option = pair.str("option_id")
+            val position = positions[id] ?: return null
+            if (option !in position.optionIds) return null
+            val choices = groups.getOrPut(id) { linkedSetOf() }
+            choices.add(option)
+            if (choices.size > position.maxSelections) return null
+        }
+        return if (groups.isEmpty()) null else DigitalAnswer.Groups(groups)
     }
 }
 

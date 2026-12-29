@@ -58,6 +58,20 @@ data class DigitalAssignmentUiState(
     val error: String? = null,
     val ownerKey: String = "local"
 ) {
+    val needsMeshLogin: Boolean
+        get() = assignment != null && loadState == DigitalMaterialLoadState.AUTH_ERROR
+
+    internal fun afterLiveFailure(err: Throwable, fallback: String): DigitalAssignmentUiState {
+        val safeMessage = DelayedSubmitTimer.sanitizeUserMessage(err.message, fallback)
+        if (err !is MeshCdzAuthRequiredException) return copy(notice = safeMessage)
+        return copy(
+            assignment = assignment?.copy(requiresEomAuth = true),
+            loadState = DigitalMaterialLoadState.AUTH_ERROR,
+            loadMessage = safeMessage,
+            notice = safeMessage
+        )
+    }
+
     val activeMode: DigitalExecutionMode
         get() = session?.progress?.mode ?: requestedMode
 
@@ -224,7 +238,7 @@ class DigitalAssignmentViewModel @Inject constructor(
                 existingState.session?.matchingAiResultForCurrentAttempt() != null ||
                 (existingState.session?.delayedSubmitReadyAtEpochMs ?: 0L) > 0L ||
                 (existingState.session?.progress?.answeredCount ?: 0) > 0
-            if (hasSessionState) {
+            if (hasSessionState && existingState.session?.isCurrentAttemptFinished(existingState.assignment) != true) {
                 viewModelScope.launch {
                     val refreshed = repository.setSessionMinimizedState(
                         ownerKey = safeOwner,
@@ -346,12 +360,17 @@ class DigitalAssignmentViewModel @Inject constructor(
                         }
                     }
                     DigitalSourceKind.MESH_LIVE -> {
-                        val hasCachedQuestions = baseAssignment.hasSupportedInteractiveQuestions && (updatedSession.meshAttemptId ?: 0L) > 0L
+                        val hasCachedQuestions = updatedSession.canResumeMeshAttempt(baseAssignment) &&
+                            !baseAssignment.needsQuestionRefresh
+                        val cachedCls = updatedSession.cachedClassification
+                        val isResolvableRef = baseAssignment.challengeId.isNotBlank() ||
+                            (cachedCls is app.schoolflow.digital.engine.CdzContentClassification.Unsupported &&
+                                cachedCls.rawType in setOf("challenge_ref", "test_spec_ref"))
                         val isKnownEmpty = !hasCachedQuestions && (
                             baseAssignment.declaredQuestionCount == 0 ||
                                 updatedSession.lastAvailabilityState == DigitalAvailabilityState.EMPTY
                             )
-                        val isKnownUnsupported = !hasCachedQuestions && (
+                        val isKnownUnsupported = !hasCachedQuestions && !isResolvableRef && (
                             updatedSession.lastAvailabilityState == DigitalAvailabilityState.UNSUPPORTED ||
                                 (baseAssignment.questions.isNotEmpty() && !baseAssignment.hasSupportedInteractiveQuestions)
                             )
@@ -496,6 +515,7 @@ class DigitalAssignmentViewModel @Inject constructor(
     fun switchMode(newMode: DigitalExecutionMode, delayedSubmitDurationSeconds: Int? = null) {
         val state = _uiState.value
         val assignment = state.assignment ?: return
+        if (assignment.sourceKind == DigitalSourceKind.MESH_LIVE && state.session?.isCurrentAttemptFinished(assignment) == true) return
         val currentMode = state.activeMode
         val samePhase = (newMode == DigitalExecutionMode.AI_FULL_REVIEW) == (state.phase == DigitalScreenPhase.AI_ASSISTANT)
         if (currentMode == newMode && samePhase && delayedSubmitDurationSeconds == null) {
@@ -574,8 +594,11 @@ class DigitalAssignmentViewModel @Inject constructor(
         startReviewIfNeeded: Boolean = false
     ) {
         val metaRes = repository.refreshLiveMetadata(ownerKey, assignment)
+        val current = _uiState.value
+        if (current.ownerKey != ownerKey || current.assignment?.id != assignment.id) return
         metaRes.onSuccess { (live, session) ->
-            val unsupportedQuestionsOnly = live.questions.isNotEmpty() && !live.hasSupportedInteractiveQuestions
+            val unsupportedQuestionsOnly = live.questions.isNotEmpty() && !live.hasSupportedInteractiveQuestions &&
+                !live.needsQuestionRefresh
             val explicitEmpty = !live.hasSupportedInteractiveQuestions && live.declaredQuestionCount == 0
             val resolvedState = when {
                 live.requiresEomAuth -> DigitalMaterialLoadState.AUTH_ERROR
@@ -591,10 +614,11 @@ class DigitalAssignmentViewModel @Inject constructor(
             }
             _uiState.update { cur ->
                 val targetPhase = when {
+                    live.requiresEomAuth && !session.canResumeMeshAttempt(live) -> DigitalScreenPhase.ATTEMPT_CHOICE
                     live.sourceKind == DigitalSourceKind.OFFICIAL_LINK_ONLY ||
                         unsupportedQuestionsOnly ||
                         explicitEmpty -> DigitalScreenPhase.RUNNER
-                    live.sourceKind == DigitalSourceKind.MESH_LIVE && !live.hasSupportedInteractiveQuestions -> DigitalScreenPhase.ATTEMPT_CHOICE
+                    live.sourceKind == DigitalSourceKind.MESH_LIVE && !session.canResumeMeshAttempt(live) -> DigitalScreenPhase.ATTEMPT_CHOICE
                     else -> cur.phase
                 }
                 cur.copy(
@@ -649,7 +673,7 @@ class DigitalAssignmentViewModel @Inject constructor(
                     )
                 )
             }
-            if (startReviewIfNeeded && live.hasSupportedInteractiveQuestions) {
+            if (startReviewIfNeeded && !live.requiresEomAuth && session.canResumeMeshAttempt(live)) {
                 startFullAiReview()
             }
         }.onFailure { err ->
@@ -690,16 +714,16 @@ class DigitalAssignmentViewModel @Inject constructor(
                 )
             )
             _uiState.update { cur ->
-                val cachedReady = cur.assignment?.hasSupportedInteractiveQuestions == true
+                val cachedReady = cur.session?.canResumeMeshAttempt(assignment) == true
                 cur.copy(
                     serverBusy = false,
-                    assignment = if (classified == DigitalMaterialLoadState.AUTH_ERROR) cur.assignment?.copy(requiresEomAuth = true) else cur.assignment,
+                    assignment = cur.assignment?.copy(requiresEomAuth = classified == DigitalMaterialLoadState.AUTH_ERROR),
                     phase = if (!cachedReady && (classified == DigitalMaterialLoadState.EMPTY_MATERIALS || classified == DigitalMaterialLoadState.UNSUPPORTED_FORMAT)) {
                         DigitalScreenPhase.RUNNER
                     } else cur.phase,
-                    loadState = if (cachedReady) DigitalMaterialLoadState.READY else classified,
-                    loadMessage = if (cachedReady) "" else errMsg,
-                    notice = if (cachedReady) {
+                    loadState = if (cachedReady && classified != DigitalMaterialLoadState.AUTH_ERROR) DigitalMaterialLoadState.READY else classified,
+                    loadMessage = if (cachedReady && classified != DigitalMaterialLoadState.AUTH_ERROR) "" else errMsg,
+                    notice = if (cachedReady && classified != DigitalMaterialLoadState.AUTH_ERROR) {
                         "Офлайн-режим: показаны сохранённые вопросы и черновики."
                     } else {
                         errMsg
@@ -733,10 +757,11 @@ class DigitalAssignmentViewModel @Inject constructor(
         if (state.serverBusy ||
             assignment.sourceKind != DigitalSourceKind.MESH_LIVE ||
             state.loadState == DigitalMaterialLoadState.LOADING ||
+            state.needsMeshLogin ||
             state.loadState == DigitalMaterialLoadState.EMPTY_MATERIALS ||
             state.loadState == DigitalMaterialLoadState.UNSUPPORTED_FORMAT ||
             assignment.declaredQuestionCount == 0 ||
-            (assignment.questions.isNotEmpty() && !assignment.hasSupportedInteractiveQuestions)
+            (assignment.questions.isNotEmpty() && !assignment.hasSupportedInteractiveQuestions && !assignment.needsQuestionRefresh)
         ) return
         // Double-tap guard: never issue parallel start-attempt calls!
         if (!startingAttemptGuard.compareAndSet(false, true)) return
@@ -815,7 +840,7 @@ class DigitalAssignmentViewModel @Inject constructor(
                         val needsAuth = classified == DigitalMaterialLoadState.AUTH_ERROR
                         cur.copy(
                             serverBusy = false,
-                            assignment = if (needsAuth) cur.assignment?.copy(requiresEomAuth = true) else cur.assignment,
+                            assignment = cur.assignment?.copy(requiresEomAuth = needsAuth),
                             phase = if (classified == DigitalMaterialLoadState.EMPTY_MATERIALS || classified == DigitalMaterialLoadState.UNSUPPORTED_FORMAT) {
                                 DigitalScreenPhase.RUNNER
                             } else cur.phase,
@@ -843,10 +868,7 @@ class DigitalAssignmentViewModel @Inject constructor(
             }.onFailure { err ->
                 if (err is CancellationException) throw err
                 _uiState.update {
-                    it.copy(
-                        historyLoading = false,
-                        notice = err.message ?: "Не удалось загрузить историю попыток."
-                    )
+                    it.copy(historyLoading = false).afterLiveFailure(err, "Не удалось загрузить историю попыток.")
                 }
             }
         }
@@ -875,10 +897,7 @@ class DigitalAssignmentViewModel @Inject constructor(
             }.onFailure { err ->
                 if (err is CancellationException) throw err
                 _uiState.update {
-                    it.copy(
-                        serverBusy = false,
-                        notice = err.message ?: "Не удалось загрузить официальный результат."
-                    )
+                    it.copy(serverBusy = false).afterLiveFailure(err, "Не удалось загрузить официальный результат.")
                 }
             }
         }
@@ -904,9 +923,34 @@ class DigitalAssignmentViewModel @Inject constructor(
         }
     }
 
+    private val answerDraftSeq = java.util.concurrent.atomic.AtomicLong(0L)
+
     fun updateAnswer(questionId: String, answer: DigitalAnswer) {
         val state = _uiState.value
         val assignment = state.assignment ?: return
+        val seq = answerDraftSeq.incrementAndGet()
+        // Update in-memory UI state SYNCHRONOUSLY so fast typing never loses/scrambles characters
+        // behind async JSON disk writes.
+        val optimisticSession = state.session?.let { cur ->
+            val updated = cur.copy(
+                serverSyncedQuestionIds = cur.serverSyncedQuestionIds - questionId,
+                progress = cur.progress.copy(
+                    answers = cur.progress.answers + (questionId to answer),
+                    checkedFeedback = cur.progress.checkedFeedback - questionId,
+                    updatedAtEpochMs = System.currentTimeMillis()
+                )
+            )
+            _uiState.update { it.copy(session = updated) }
+            cdzStateStore.dispatch(
+                app.schoolflow.digital.engine.CdzEvent.ProgressChanged(
+                    assignmentId = assignment.id,
+                    sessionEpoch = updated.sessionEpoch,
+                    answeredCount = progressManager.computeAnsweredCount(updated, assignment.questions),
+                    totalCount = assignment.questions.size
+                )
+            )
+            updated
+        }
         viewModelScope.launch {
             val next = progressManager.saveAnswerDraft(
                 ownerKey = state.ownerKey,
@@ -914,15 +958,20 @@ class DigitalAssignmentViewModel @Inject constructor(
                 questionId = questionId,
                 answer = answer
             )
-            cdzStateStore.dispatch(
-                app.schoolflow.digital.engine.CdzEvent.ProgressChanged(
-                    assignmentId = assignment.id,
-                    sessionEpoch = next.sessionEpoch,
-                    answeredCount = progressManager.computeAnsweredCount(next, assignment.questions),
-                    totalCount = assignment.questions.size
-                )
-            )
-            _uiState.update { it.copy(session = next) }
+            // Never let an older async disk write overwrite a newer in-memory keystroke!
+            if (answerDraftSeq.get() == seq) {
+                _uiState.update { it.copy(session = next) }
+                if (optimisticSession == null) {
+                    cdzStateStore.dispatch(
+                        app.schoolflow.digital.engine.CdzEvent.ProgressChanged(
+                            assignmentId = assignment.id,
+                            sessionEpoch = next.sessionEpoch,
+                            answeredCount = progressManager.computeAnsweredCount(next, assignment.questions),
+                            totalCount = assignment.questions.size
+                        )
+                    )
+                }
+            }
         }
     }
 
@@ -951,10 +1000,21 @@ class DigitalAssignmentViewModel @Inject constructor(
     fun saveCurrentAnswerToServer() {
         val state = _uiState.value
         val assignment = state.assignment ?: return
+        if (state.session?.isCurrentAttemptFinished(assignment) == true) return
         val question = state.currentQuestion ?: return
         val attemptId = state.session?.meshAttemptId ?: assignment.attemptId ?: return
         if (assignment.sourceKind != DigitalSourceKind.MESH_LIVE || state.serverBusy) return
-        val answer = state.session?.progress?.answers?.get(question.id) ?: DigitalAnswer.Empty
+        val rawAnswer = state.session?.progress?.answers?.get(question.id) ?: DigitalAnswer.Empty
+        // If user keeps the default order shown in ORDERING, allow Save directly without requiring a dummy swap.
+        val answer = if (rawAnswer is DigitalAnswer.Empty &&
+            question.type == DigitalQuestionType.ORDERING &&
+            question.orderingItems.isNotEmpty() &&
+            question.orderGroups.isEmpty()
+        ) {
+            DigitalAnswer.Ordering(question.orderingItems.map { it.id })
+        } else {
+            rawAnswer
+        }
         val fmt = DigitalAssignmentValidator.validateAnswerFormat(question, answer)
         if (!fmt.isValid) {
             _uiState.update { it.copy(notice = fmt.reason ?: "Введите корректный ответ перед сохранением.") }
@@ -974,10 +1034,7 @@ class DigitalAssignmentViewModel @Inject constructor(
             }.onFailure { err ->
                 if (err is CancellationException) throw err
                 _uiState.update {
-                    it.copy(
-                        serverBusy = false,
-                        notice = err.message ?: "Не удалось сохранить ответ. Черновик остаётся на устройстве."
-                    )
+                    it.copy(serverBusy = false).afterLiveFailure(err, "Не удалось сохранить ответ. Черновик остаётся на устройстве.")
                 }
             }
         }
@@ -993,6 +1050,7 @@ class DigitalAssignmentViewModel @Inject constructor(
         val state = _uiState.value
         val assignment = state.assignment ?: return
         val authoritativeSession = repository.getCurrentSession(state.ownerKey, assignment.id) ?: state.session ?: return
+        if (authoritativeSession.isCurrentAttemptFinished(assignment)) return
         val attemptId = authoritativeSession.meshAttemptId ?: assignment.attemptId ?: return
         val attemptEpoch = authoritativeSession.sessionEpoch
         if (assignment.sourceKind != DigitalSourceKind.MESH_LIVE || !DigitalEducationFlags.OFFICIAL_RESULT_SUBMIT_ENABLED) return
@@ -1039,10 +1097,8 @@ class DigitalAssignmentViewModel @Inject constructor(
                         )
                     )
                     _uiState.update {
-                        it.copy(
-                            serverBusy = false,
-                            session = refreshed,
-                            notice = DelayedSubmitTimer.sanitizeUserMessage(err.message, "Не удалось завершить попытку. Все ответы сохранены — повторите отправку.")
+                        it.copy(serverBusy = false, session = refreshed).afterLiveFailure(
+                            err, "МЭШ не подтвердила завершение. Проверьте историю попыток перед повторной отправкой."
                         )
                     }
                 }
@@ -1105,7 +1161,7 @@ class DigitalAssignmentViewModel @Inject constructor(
                 .onSuccess { text -> _uiState.update { it.copy(adHocAiResponse = text, hintBusy = false) } }
                 .onFailure { err ->
                     if (err is CancellationException) throw err
-                    _uiState.update { it.copy(hintBusy = false, hintError = err.message ?: "Не удалось выполнить разбор") }
+                    _uiState.update { it.copy(hintBusy = false, hintError = DelayedSubmitTimer.sanitizeUserMessage(err.message, "Не удалось выполнить разбор")) }
                 }
         }
     }
@@ -1589,6 +1645,7 @@ class DigitalAssignmentViewModel @Inject constructor(
         val state = _uiState.value
         val assignment = state.assignment ?: return
         val session = state.session ?: return
+        if (session.isCurrentAttemptFinished(assignment)) return
         val running = activeJobFor(assignment.id) != null || state.aiRunState.isRunning
         val snapshot = session.computeUnifiedSnapshot(assignment.questions)
         val processed = if (running || state.aiRunState.completedCount > 0) {

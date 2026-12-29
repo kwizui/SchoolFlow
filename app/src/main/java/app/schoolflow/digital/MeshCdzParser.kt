@@ -65,7 +65,7 @@ object MeshCdzParser {
 
     private val answerKeys = setOf(
         "id", "ids", "options", "options_ids", "ids_order", "grouped_options",
-        "input_strings", "text_input_answer", "text_position_answer", "position_ids",
+        "input_strings", "text_input_answer", "text_position_answer", "position_ids", "position_answer",
         "answers", "groups", "strings", "values", "text", "value", "answer", "string", "number", "match", "cells"
     )
 
@@ -516,14 +516,9 @@ object MeshCdzParser {
             }
             val rawStyles = opt["text_styles"] as? JsonArray
             val rawTextBase = opt.stringFieldRaw("text").ifBlank { contentTexts.joinToString(" ") }
-            val rawText = if (rawStyles == null || rawStyles.isEmpty()) decodeHtmlEntities(rawTextBase) else rawTextBase
-            val trimmed = rawText.trim()
-            val lead = rawText.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)
-            val spans = parseTextSpans(rawText, rawStyles).mapNotNull { sp ->
-                val s = (sp.start - lead).coerceIn(0, trimmed.length)
-                val e = (sp.end - lead).coerceIn(0, trimmed.length)
-                if (e > s) sp.copy(start = s, end = e) else null
-            }
+            val (decodedText, _) = decodeHtmlEntitiesWithOffsetMap(rawTextBase)
+            val trimmed = decodedText.trim()
+            val spans = remapSpansAfterDecodeAndTrim(rawTextBase, parseTextSpans(rawTextBase, rawStyles))
             val optType = opt.stringField("type").lowercase(Locale.ROOT)
             val isSourceFlag = optType == "option_type/match/source" ||
                 optType == "option_type/match/timeline/date" ||
@@ -718,6 +713,8 @@ object MeshCdzParser {
         if (type.isBlank()) return null
 
         return when (type) {
+            "answer/gap/match/background/image" ->
+                app.schoolflow.digital.engine.CdzTypeRegistry.default.serialize(question, answer)
             "answer/single" -> {
                 val id = (answer as? DigitalAnswer.SingleChoice)?.optionId?.takeIf { it.isNotBlank() } ?: return null
                 buildJsonObject {
@@ -941,6 +938,8 @@ object MeshCdzParser {
     fun deserializeAnswer(question: DigitalQuestion, payload: JsonObject?): DigitalAnswer? {
         if (payload == null || payload.isEmpty()) return null
         return when (question.meshAnswerType.ifBlank { payload.stringField("@answer_type") }) {
+            "answer/gap/match/background/image" ->
+                app.schoolflow.digital.engine.CdzTypeRegistry.default.deserialize(question, payload)
             "answer/single" -> payload.stringField("id").takeIf { it.isNotBlank() }?.let(DigitalAnswer::SingleChoice)
             "answer/multiple" -> {
                 val ids = (payload["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }?.toSet().orEmpty()
@@ -1171,21 +1170,25 @@ object MeshCdzParser {
 
     private fun formatAnswerSummary(payload: JsonObject?, answer: JsonObject, type: String): String {
         if (payload == null || payload.isEmpty()) return ""
-        val optionMap = parseOptions(answer).associate { it.id to it.text.ifBlank { it.description } }
+        val options = parseOptions(answer)
+        val optionMap = options.mapIndexed { index, option ->
+            option.id to option.text.ifBlank { option.description }.ifBlank {
+                if (option.imageUrl.isNotBlank()) "Изображение ${index + 1}" else ""
+            }
+        }.toMap()
+        app.schoolflow.digital.engine.CdzTypeRegistry.default
+            .formatResultSummary(type, payload, optionMap)?.let { return it }
         when (type) {
-            "answer/single" -> {
-                val id = payload.stringField("id")
-                optionMap[id]?.takeIf { it.isNotBlank() }?.let { return it }
-            }
-            "answer/multiple" -> {
-                val ids = (payload["ids"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-                val texts = ids.mapNotNull { optionMap[it]?.takeIf(String::isNotBlank) }.distinct()
-                if (texts.isNotEmpty()) return texts.joinToString(", ")
-            }
-            "answer/order" -> {
-                val ids = (payload["ids_order"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-                val texts = ids.mapNotNull { optionMap[it]?.takeIf(String::isNotBlank) }
-                if (texts.isNotEmpty()) return texts.mapIndexed { i, t -> "${i + 1}. $t" }.joinToString("\n")
+            "answer/gap/match/background/image" -> {
+                val pairs = (payload["position_answer"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+                    .groupBy { it.stringField("position_id") }
+                return (answer["image_gaps_positions"] as? JsonArray).orEmpty().mapIndexedNotNull { i, el ->
+                    val position = (el as? JsonObject)?.stringField("position_id") ?: return@mapIndexedNotNull null
+                    val labels = pairs[position].orEmpty().mapNotNull { pair ->
+                        optionMap[pair.stringField("option_id")]?.takeIf(String::isNotBlank)
+                    }
+                    if (labels.isNotEmpty()) "Область ${i + 1} → ${labels.joinToString(", ")}" else null
+                }.joinToString("\n")
             }
             "answer/gap/text/input" -> {
                 val vals = collectKeyStrings(payload, "input_strings") + collectKeyStrings(payload, "value")

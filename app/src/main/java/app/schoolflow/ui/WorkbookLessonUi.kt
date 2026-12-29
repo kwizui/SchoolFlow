@@ -57,7 +57,8 @@ internal fun WorkbookLessonSection(
     onSetVariant: (Int?) -> Unit,
     onSubmit: () -> Unit,
     onDownloadFile: suspend (WorkbookFile) -> Result<File>,
-    onClearMessage: () -> Unit
+    onClearMessage: () -> Unit,
+    onRetryLoad: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -156,6 +157,19 @@ internal fun WorkbookLessonSection(
             )
         } else if (work != null && work.isArchived) {
             Caption("Отправленные файлы перенесены в архив.", color = JournalMuted)
+        } else if (!state.loading && state.loadPhase == WorkbookLoadPhase.ERROR && !state.loadError.isNullOrBlank()) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Caption(state.loadError, Modifier.weight(1f), color = c.red)
+                if (onRetryLoad != null) {
+                    TextButton(onClick = onRetryLoad, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                        Text("Повторить", color = c.accent)
+                    }
+                }
+            }
         }
 
         if (state.canAttach && account != null) {
@@ -279,8 +293,8 @@ internal fun WorkbookLessonSection(
                     disabledContentColor = c.secondary
                 )
             ) {
-                FlowIcon(Glyph.ATTACH, if (isUploading) c.secondary else Color.White, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
+                FlowIcon(Glyph.ATTACH, if (isUploading) c.secondary else Color.White, Modifier.size(20.dp))
+                Spacer(Modifier.width(4.dp))
                 Text("Прикрепить файл", fontWeight = FontWeight.Medium)
             }
 
@@ -695,6 +709,7 @@ private fun WorkbookPickerOption(
 
 @Composable
 private fun WorkbookImagePreviewDialog(path: String, close: () -> Unit) {
+    val c = LocalFlow.current
     val bitmap by produceState<Bitmap?>(null, path) {
         value = withContext(Dispatchers.IO) { decodeSampledBitmap(path, 1600) }
     }
@@ -703,7 +718,7 @@ private fun WorkbookImagePreviewDialog(path: String, close: () -> Unit) {
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Box(
-            Modifier.fillMaxSize().background(Color.Black).clickable(onClick = close),
+            Modifier.fillMaxSize().background(c.background).clickable(onClick = close),
             contentAlignment = Alignment.Center
         ) {
             if (bitmap != null) {
@@ -714,7 +729,7 @@ private fun WorkbookImagePreviewDialog(path: String, close: () -> Unit) {
                     modifier = Modifier.fillMaxSize().padding(16.dp)
                 )
             } else {
-                CircularProgressIndicator(color = Color.White)
+                CircularProgressIndicator(color = c.accent)
             }
             Box(
                 Modifier
@@ -722,7 +737,7 @@ private fun WorkbookImagePreviewDialog(path: String, close: () -> Unit) {
                     .statusBarsPadding()
                     .padding(16.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF1C1C22))
+                    .background(c.raised)
             ) {
                 ActionIcon(Glyph.CLOSE, "Закрыть", onClick = close)
             }

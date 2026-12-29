@@ -130,7 +130,8 @@ internal class WidgetPalette(
             else -> ink.base
         }
         if (preset == WidgetPreset.AMOLED && ink == WidgetInk.BORDER) {
-            return 0x14FFFFFF
+            val activeSubject = subjectOverride ?: subject
+            return if (activeSubject != null) (activeSubject and 0x00FFFFFF) or 0x4D000000 else 0x1CFFFFFF
         }
         if (preset == WidgetPreset.MONO) {
             if (ink == WidgetInk.TIMER) return 0xFFECEEF2.toInt()

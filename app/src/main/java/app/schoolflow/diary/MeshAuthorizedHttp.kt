@@ -252,16 +252,25 @@ class MeshAuthorizedHttp @Inject constructor(
                 val stream = resp.body?.byteStream() ?: throw IOException("Пустой файл.")
                 destFile.parentFile?.mkdirs()
                 val tmp = File(destFile.parentFile, "${destFile.name}.part")
+                val expected = resp.body?.contentLength() ?: -1L
                 var total = 0L
-                tmp.outputStream().use { out ->
-                    val buf = ByteArray(16 * 1024)
-                    while (true) {
-                        val n = stream.read(buf)
-                        if (n <= 0) break
-                        total += n
-                        if (total > maxBytes) throw IOException("Файл слишком большой.")
-                        out.write(buf, 0, n)
+                try {
+                    tmp.outputStream().use { out ->
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            val n = stream.read(buf)
+                            if (n <= 0) break
+                            total += n
+                            if (total > maxBytes) throw IOException("Файл слишком большой.")
+                            out.write(buf, 0, n)
+                        }
                     }
+                    if (total <= 0L) throw IOException("Пустой файл.")
+                    // A truncated body must never be promoted to the final file (it would be served forever).
+                    if (expected > 0L && total != expected) throw IOException("Файл загружен не полностью.")
+                } catch (t: Throwable) {
+                    runCatching { tmp.delete() }
+                    throw t
                 }
                 if (destFile.exists()) destFile.delete()
                 if (!tmp.renameTo(destFile)) {

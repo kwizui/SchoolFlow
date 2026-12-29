@@ -80,6 +80,8 @@ data class DiaryOAuthTokens(
     val oauthClientSecret: String = "",
     val tokenVersion: Long = 0L
 ) {
+    override fun toString(): String = "DiaryOAuthTokens(providerId=$providerId, tokenVersion=$tokenVersion)"
+
     fun effectiveMosRefreshToken(): String = mosRefreshToken.ifBlank { refreshToken }
 
     fun effectiveMeshRefreshToken(): String = meshRefreshToken
@@ -108,7 +110,9 @@ data class DiaryOAuthClientCredentials(
     val deviceType: String = "android_phone",
     val registeredAtEpochMs: Long = System.currentTimeMillis(),
     val isCollege: Boolean = false
-)
+) {
+    override fun toString(): String = "DiaryOAuthClientCredentials([REDACTED])"
+}
 
 @Serializable
 data class PendingOAuthHandshake(
@@ -118,7 +122,9 @@ data class PendingOAuthHandshake(
     val redirectUri: String,
     val createdAtEpochMs: Long = System.currentTimeMillis(),
     val isCollege: Boolean = false
-)
+) {
+    override fun toString(): String = "PendingOAuthHandshake(providerId=$providerId)"
+}
 
 interface DiaryTokenStorage {
     fun saveTokens(accountId: String, tokens: DiaryOAuthTokens)
@@ -501,7 +507,9 @@ data class DiaryAuthLaunchSpec(
     val providerId: DiaryProviderId,
     val authorizeUrl: String,
     val handshake: PendingOAuthHandshake
-)
+) {
+    override fun toString(): String = "DiaryAuthLaunchSpec(providerId=$providerId)"
+}
 
 sealed interface DiaryAuthPreparation {
     data class Ready(val launchSpec: DiaryAuthLaunchSpec) : DiaryAuthPreparation
@@ -822,16 +830,14 @@ class MeshOAuthAuthenticator @Inject constructor(
                 return@withLock existing
             }
 
+            // Only public registration metadata belongs in an installed client.
             val payload = buildJsonObject {
                 put("software_id", if (isCollege) "diary-po" else "dnevnik-mes")
                 put("device_type", currentDeviceType)
-                put("software_statement", if (isCollege) SOFTWARE_STATEMENT_PO else SOFTWARE_STATEMENT)
             }.toString()
-            val initToken = if (isCollege) INITIAL_ACCESS_TOKEN_PO else INITIAL_ACCESS_TOKEN
             val req = Request.Builder()
                 .url("${authBaseUrl.trimEnd('/')}/sps/oauth/register")
                 .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
-                .header("Authorization", "Bearer $initToken")
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")
                 .build()
@@ -845,7 +851,9 @@ class MeshOAuthAuthenticator @Inject constructor(
                     throw OAuthRegistrationException(
                         httpCode = resp.code,
                         retryAfterSeconds = retrySec,
-                        message = "Не удалось подготовить вход в МЭШ. Попробуйте позже."
+                        message = if (resp.code == 401 || resp.code == 403) {
+                            "МЭШ отклонила регистрацию приложения. Для входа нужен зарегистрированный OAuth-клиент."
+                        } else "Не удалось подготовить вход в МЭШ. Попробуйте позже."
                     )
                 }
                 if (raw.isBlank()) {
@@ -1058,9 +1066,19 @@ class MeshOAuthAuthenticator @Inject constructor(
                                     )
                                 }
                                 shouldInvalidateMeshRefreshToken(resp.code, raw) -> {
+                                    app.schoolflow.diary.session.SessionDiagnostics.record(
+                                        category = app.schoolflow.diary.session.SessionDiagnosticCategory.REFRESH,
+                                        code = "REFRESH_T1_INVALIDATED_${resp.code}",
+                                        detail = "oauthErr=${safeOAuthErrorCode(raw)}"
+                                    )
                                     // Terminal for Tier 1 only; fall through to Tier 2 (mos.ru refresh) / Tier 3 (cookie)
                                 }
                                 else -> {
+                                    app.schoolflow.diary.session.SessionDiagnostics.record(
+                                        category = app.schoolflow.diary.session.SessionDiagnosticCategory.NETWORK_ERROR,
+                                        code = "REFRESH_T1_HTTP_${resp.code}",
+                                        detail = "oauthErr=${safeOAuthErrorCode(raw)}"
+                                    )
                                     lastTransientError = DiaryProviderError.ServiceUnavailable(
                                         "Не удалось обновить сессию МЭШ. Повторите попытку позже.",
                                         resp.code
@@ -1069,8 +1087,18 @@ class MeshOAuthAuthenticator @Inject constructor(
                             }
                         }
                     } catch (e: IOException) {
+                        app.schoolflow.diary.session.SessionDiagnostics.record(
+                            category = app.schoolflow.diary.session.SessionDiagnosticCategory.NETWORK_ERROR,
+                            code = "REFRESH_T1_IO",
+                            detail = e.javaClass.simpleName
+                        )
                         lastIoError = e
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        app.schoolflow.diary.session.SessionDiagnostics.record(
+                            category = app.schoolflow.diary.session.SessionDiagnosticCategory.NETWORK_ERROR,
+                            code = "REFRESH_T1_PARSE",
+                            detail = e.javaClass.simpleName
+                        )
                         lastTransientError = DiaryProviderError.ServiceUnavailable(
                             "Временная ошибка разбора ответа обновления МЭШ.",
                             502
@@ -1170,18 +1198,41 @@ class MeshOAuthAuthenticator @Inject constructor(
                                             raw.contains("invalid_client", ignoreCase = true) ||
                                                 raw.contains("unauthorized_client", ignoreCase = true)
                                             ) -> {
+                                            app.schoolflow.diary.session.SessionDiagnostics.record(
+                                                category = app.schoolflow.diary.session.SessionDiagnosticCategory.REFRESH,
+                                                code = "REFRESH_T2_CLIENT_REJECT_${resp.code}",
+                                                detail = "college=$clientIsCollege err=${safeOAuthErrorCode(raw)}"
+                                            )
                                             sawClientRejection = true
                                             clearClientCredentials(clientIsCollege)
                                             retrySameScope = true
                                             shouldTryOtherScope = true
                                         }
-                                        resp.code == 400 && raw.contains("invalid_grant", ignoreCase = true) -> {
+                                        resp.code == 400 && (
+                                            raw.contains("invalid_grant", ignoreCase = true) ||
+                                                safeOAuthErrorCode(raw) == "access_denied"
+                                            ) -> {
+                                            app.schoolflow.diary.session.SessionDiagnostics.record(
+                                                category = app.schoolflow.diary.session.SessionDiagnosticCategory.REFRESH,
+                                                code = "REFRESH_T2_TERMINAL_${safeOAuthErrorCode(raw).uppercase()}",
+                                                detail = "college=$clientIsCollege"
+                                            )
                                             shouldTryOtherScope = true
                                         }
                                         resp.code == 401 || resp.code == 403 -> {
+                                            app.schoolflow.diary.session.SessionDiagnostics.record(
+                                                category = app.schoolflow.diary.session.SessionDiagnosticCategory.REFRESH,
+                                                code = "REFRESH_T2_AUTH_${resp.code}",
+                                                detail = "college=$clientIsCollege err=${safeOAuthErrorCode(raw)}"
+                                            )
                                             shouldTryOtherScope = true
                                         }
                                         else -> {
+                                            app.schoolflow.diary.session.SessionDiagnostics.record(
+                                                category = app.schoolflow.diary.session.SessionDiagnosticCategory.NETWORK_ERROR,
+                                                code = "REFRESH_T2_HTTP_${resp.code}",
+                                                detail = "college=$clientIsCollege err=${safeOAuthErrorCode(raw)} desc=${safeOAuthErrorDesc(raw)} bound=${boundCreds != null} cookies=${current.authCookiesJson.isNotBlank()} len=${raw.length}"
+                                            )
                                             lastTransientError = DiaryProviderError.ServiceUnavailable(
                                                 "Временная ошибка входа в МЭШ. Попробуйте позже.",
                                                 resp.code
@@ -1224,6 +1275,11 @@ class MeshOAuthAuthenticator @Inject constructor(
                                 }
                                 if (!retrySameScope) break
                             } catch (e: OAuthRegistrationException) {
+                                app.schoolflow.diary.session.SessionDiagnostics.record(
+                                    category = app.schoolflow.diary.session.SessionDiagnosticCategory.NETWORK_ERROR,
+                                    code = "REFRESH_T2_REG_${e.httpCode}",
+                                    detail = "college=$clientIsCollege"
+                                )
                                 lastTransientError = if (e.httpCode == 429) {
                                     DiaryProviderError.RateLimited(e.message, e.retryAfterSeconds)
                                 } else {
@@ -1231,9 +1287,19 @@ class MeshOAuthAuthenticator @Inject constructor(
                                 }
                                 break@tier2Loop
                             } catch (e: IOException) {
+                                app.schoolflow.diary.session.SessionDiagnostics.record(
+                                    category = app.schoolflow.diary.session.SessionDiagnosticCategory.NETWORK_ERROR,
+                                    code = "REFRESH_T2_IO",
+                                    detail = e.javaClass.simpleName
+                                )
                                 lastIoError = e
                                 break@tier2Loop
-                            } catch (_: Exception) {
+                            } catch (e: Exception) {
+                                app.schoolflow.diary.session.SessionDiagnostics.record(
+                                    category = app.schoolflow.diary.session.SessionDiagnosticCategory.NETWORK_ERROR,
+                                    code = "REFRESH_T2_ERR",
+                                    detail = e.javaClass.simpleName
+                                )
                                 lastTransientError = DiaryProviderError.ServiceUnavailable(
                                     "Временная ошибка обновления сессии mos.ru.",
                                     502
@@ -1328,6 +1394,25 @@ class MeshOAuthAuthenticator @Inject constructor(
             resolveMesVerifiedProfile(http, json, schoolApiBaseUrl.trimEnd('/'), tokens)
         }
 
+    private fun safeOAuthErrorCode(raw: String): String {
+        val parsed = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
+        val code = parsed?.get("error")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val sanitized = code.lowercase().replace(Regex("[^a-z0-9_\\-]"), "").take(40)
+        return sanitized.ifBlank { "none" }
+    }
+
+    private fun safeOAuthErrorDesc(raw: String): String {
+        val parsed = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
+        val desc = parsed?.get("error_description")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (desc.isBlank()) return "none"
+        // Strictly redact anything numeric/hex/token-like while keeping generic OAuth phrasing.
+        return desc
+            .replace(Regex("[A-Za-z0-9_\\-]{20,}"), "<tok>")
+            .replace(Regex("\\d{4,}"), "<num>")
+            .replace(Regex("[\\r\\n]+"), " ")
+            .take(80)
+    }
+
     private fun exchangeMosTokenForMesh(
         mosToken: MosTokenBundle,
         isCollege: Boolean,
@@ -1347,6 +1432,11 @@ class MeshOAuthAuthenticator @Inject constructor(
         return executeCall(meshReq).use { resp ->
             val raw = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
+                app.schoolflow.diary.session.SessionDiagnostics.record(
+                    category = app.schoolflow.diary.session.SessionDiagnosticCategory.NETWORK_ERROR,
+                    code = "REFRESH_AUPD_HTTP_${resp.code}",
+                    detail = "college=$isCollege err=${safeOAuthErrorCode(raw)}"
+                )
                 if (resp.code == 429) {
                     val waitMs = MeshAntiFraudGuard.recordRateLimit(resp.header("Retry-After"))
                     val waitSec = (waitMs / 1000L).toInt().coerceAtLeast(30)
@@ -1445,21 +1535,6 @@ class MeshOAuthAuthenticator @Inject constructor(
         const val SCOPES_PO = "openid+profile+snils+birthday+contacts+blitz_qr_auth"
         const val DEFAULT_MOS_SCOPES = "openid+profile+snils+birthday+contacts"
         private const val LEGAL_AUTH_REGISTRATION_PERIOD_MS = 3600L * 1000L
-
-        // Third-party RFC 7591 tokens/software statements are omitted from the public repository.
-        // Provide your own registered OAuth client ID/secret via local_ai_keys.properties.
-
-        private const val INITIAL_ACCESS_TOKEN =
-            ""
-
-        private const val SOFTWARE_STATEMENT =
-            ""
-
-        private const val INITIAL_ACCESS_TOKEN_PO =
-            ""
-
-        private const val SOFTWARE_STATEMENT_PO =
-            ""
 
         private val MESH_REFRESH_TERMINAL_MSGS = setOf(
             "empty_token",
@@ -1974,11 +2049,26 @@ object DiaryCustomTabsLauncher {
             .setToolbarColor(Color.BLACK)
             .setNavigationBarColor(Color.BLACK)
             .build()
+        val lightScheme = CustomTabColorSchemeParams.Builder()
+            .setToolbarColor(Color.WHITE)
+            .setNavigationBarColor(Color.WHITE)
+            .build()
+        val systemDark = (context.resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val isDark = app.schoolflow.ui.readThemeMirror(context).let {
+            when (it) {
+                app.schoolflow.data.ThemeMode.LIGHT -> false
+                app.schoolflow.data.ThemeMode.SYSTEM -> systemDark
+                app.schoolflow.data.ThemeMode.AMOLED, app.schoolflow.data.ThemeMode.GRAPHITE -> true
+            }
+        }
         val customTabs = CustomTabsIntent.Builder()
             .setShowTitle(true)
             .setShareState(CustomTabsIntent.SHARE_STATE_OFF)
-            .setColorScheme(CustomTabsIntent.COLOR_SCHEME_DARK)
-            .setDefaultColorSchemeParams(darkScheme)
+            .setColorScheme(if (isDark) CustomTabsIntent.COLOR_SCHEME_DARK else CustomTabsIntent.COLOR_SCHEME_LIGHT)
+            .setColorSchemeParams(CustomTabsIntent.COLOR_SCHEME_DARK, darkScheme)
+            .setColorSchemeParams(CustomTabsIntent.COLOR_SCHEME_LIGHT, lightScheme)
+            .setDefaultColorSchemeParams(if (isDark) darkScheme else lightScheme)
             .build()
         // Separate task avoids first-redirect drop on MIUI/HyperOS while DiaryOAuthRedirectActivity
         // returns cleanly to MainActivity via FLAG_ACTIVITY_CLEAR_TOP | FLAG_ACTIVITY_SINGLE_TOP.

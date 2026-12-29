@@ -2,6 +2,7 @@ package app.schoolflow.diary
 
 import android.content.Context
 import android.net.Uri
+import app.schoolflow.diary.session.SessionDiagnostics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -167,7 +168,9 @@ sealed interface DiaryAuthFlowState {
         val authorizeUrl: String,
         val startedAtMs: Long = System.currentTimeMillis(),
         val isExternalBrowser: Boolean = true
-    ) : DiaryAuthFlowState
+    ) : DiaryAuthFlowState {
+        override fun toString(): String = "Authorizing(providerId=$providerId, isExternalBrowser=$isExternalBrowser)"
+    }
 
     data class ConnectingAccount(
         val providerId: DiaryProviderId,
@@ -268,8 +271,7 @@ class DiaryOAuthManager internal constructor(
     private val _flowState = MutableStateFlow<DiaryAuthFlowState>(DiaryAuthFlowState.Idle)
     val flowState: StateFlow<DiaryAuthFlowState> = _flowState.asStateFlow()
 
-    private val _isRefreshingSession = MutableStateFlow(false)
-    val isRefreshingSession: StateFlow<Boolean> = _isRefreshingSession.asStateFlow()
+    val isRefreshingSession: StateFlow<Boolean> = sessionManager.refreshing
 
     @Volatile
     private var resumeCancelCheckJob: Job? = null
@@ -484,10 +486,11 @@ class DiaryOAuthManager internal constructor(
             }
 
         enterAuthenticating(providerId, "Подготовка страницы входа ${providerId.shortLabel}…")
-        _flowState.value = DiaryAuthFlowState.ConnectingAccount(
+        val preparing = DiaryAuthFlowState.ConnectingAccount(
             providerId = providerId,
             detail = "Подготовка страницы входа ${providerId.shortLabel}…"
         )
+        _flowState.value = preparing
         return try {
             when (val prep = auth.prepareOfficialAuthorizationAsync(isCollege = isCollege)) {
                 is DiaryAuthPreparation.NotConfigured -> {
@@ -528,7 +531,9 @@ class DiaryOAuthManager internal constructor(
                 }
             }
         } catch (e: CancellationException) {
-            restorePreAuthSessionIfNeeded()
+            if (_flowState.value === preparing && _flowState.compareAndSet(preparing, DiaryAuthFlowState.Idle)) {
+                restorePreAuthSessionIfNeeded()
+            }
             throw e
         } catch (e: IOException) {
             restorePreAuthSessionIfNeeded()
@@ -537,7 +542,7 @@ class DiaryOAuthManager internal constructor(
             DiaryAuthPreparation.NotConfigured(providerId, mapped.message, auth.officialPortalUrl)
         } catch (e: Exception) {
             restorePreAuthSessionIfNeeded()
-            val msg = e.message ?: "Не удалось подготовить авторизацию ${providerId.shortLabel}."
+            val msg = "Не удалось подготовить авторизацию ${providerId.shortLabel}."
             _flowState.value = DiaryAuthFlowState.AuthError(providerId, msg, retryable = true)
             DiaryAuthPreparation.NotConfigured(providerId, msg, auth.officialPortalUrl)
         }
@@ -598,13 +603,23 @@ class DiaryOAuthManager internal constructor(
         _flowState.value = DiaryAuthFlowState.Connected(providerId, accountId, displayName, outcome)
     }
 
+    private fun safeAuthMessage(message: String, fallback: String): String {
+        val text = message.trim()
+        return if (text.isEmpty() || "://" in text || SessionDiagnostics.redact(text) != text) fallback
+        else text.take(240)
+    }
+
     fun emitSessionExpired(providerId: DiaryProviderId, accountId: String, displayName: String, message: String) {
-        _flowState.value = DiaryAuthFlowState.SessionExpired(providerId, accountId, displayName, message)
+        _flowState.value = DiaryAuthFlowState.SessionExpired(
+            providerId, accountId, displayName, safeAuthMessage(message, "Сессия истекла. Войдите снова.")
+        )
     }
 
     fun emitAuthError(providerId: DiaryProviderId, message: String, retryable: Boolean = true) {
         restorePreAuthSessionIfNeeded()
-        _flowState.value = DiaryAuthFlowState.AuthError(providerId, message, retryable)
+        _flowState.value = DiaryAuthFlowState.AuthError(
+            providerId, safeAuthMessage(message, "Не удалось выполнить вход. Повторите попытку."), retryable
+        )
     }
 
     /**
@@ -632,11 +647,10 @@ class DiaryOAuthManager internal constructor(
                 if (stateParam.isNotBlank()) {
                     withContext(Dispatchers.IO) { runCatching { tokenStorage.consumePendingHandshake(stateParam) } }
                 }
-                val desc = uri.getQueryParameter("error_description")?.takeIf { it.isNotBlank() } ?: errorParam
                 val msg = if (errorParam.equals("access_denied", ignoreCase = true)) {
                     "Вы отменили доступ на странице авторизации сервиса."
                 } else {
-                    "Сервис отклонил авторизацию: $desc"
+                    "Сервис отклонил вход. Откройте страницу авторизации ещё раз."
                 }
                 emitAuthError(inferredProvider, msg, retryable = true)
                 return@withLock RedirectExchangeOutcome.Failed(inferredProvider, DiaryProviderError.Unauthorized(msg))
@@ -753,26 +767,21 @@ class DiaryOAuthManager internal constructor(
             ?: return DiaryAuthExchangeResult.Failure(
                 DiaryProviderError.AuthNotRegistered(providerId, "Провайдер не поддерживает OAuth.", "")
             )
-        _isRefreshingSession.value = true
-        return try {
-            val result = sessionManager.acquireValidTokens(
-                accountId = accountId,
-                providerId = providerId,
-                accountDisplayName = accountDisplayName,
-                auth = auth,
-                force = force,
-                failedAccessToken = failedAccessToken,
-                allowGlobalLogout = allowGlobalLogout
-            )
-            if (allowGlobalLogout && result is DiaryAuthExchangeResult.Failure &&
-                result.error is DiaryProviderError.Unauthorized
-            ) {
-                emitSessionExpired(providerId, accountId, accountDisplayName, result.error.message)
-            }
-            result
-        } finally {
-            _isRefreshingSession.value = sessionManager.state.value is app.schoolflow.diary.session.SessionState.Refreshing
+        val result = sessionManager.acquireValidTokens(
+            accountId = accountId,
+            providerId = providerId,
+            accountDisplayName = accountDisplayName,
+            auth = auth,
+            force = force,
+            failedAccessToken = failedAccessToken,
+            allowGlobalLogout = allowGlobalLogout
+        )
+        if (allowGlobalLogout && result is DiaryAuthExchangeResult.Failure &&
+            result.error is DiaryProviderError.Unauthorized
+        ) {
+            emitSessionExpired(providerId, accountId, accountDisplayName, result.error.message)
         }
+        return result
     }
 
     sealed interface RedirectExchangeOutcome {

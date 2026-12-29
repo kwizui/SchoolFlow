@@ -8,8 +8,11 @@ import app.schoolflow.data.SchoolDatabase
 import app.schoolflow.diary.MeshAuthorizedHttp
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
@@ -45,12 +48,36 @@ class WorkbookRepository @Inject constructor(
     private val downloadsDir = File(context.cacheDir, "workbook_files")
     private val storeMutex = Mutex()
     private val uploadMutexByLesson = ConcurrentHashMap<String, Mutex>()
-    private val inFlightDetail = ConcurrentHashMap<String, Deferred<WorkbookWorkDetail?>>()
+    private val inFlightDetail = ConcurrentHashMap<String, Deferred<WorkLoadOutcome>>()
     private val inFlightOverview = ConcurrentHashMap<String, Deferred<List<WorkbookWorkSummary>>>()
     private val inFlightSubjects = ConcurrentHashMap<String, Deferred<SubjectsLoadResult>>()
     private val inFlightSubjectWorks = ConcurrentHashMap<String, Deferred<SubjectWorksLoadResult>>()
     private val previewSemaphore = Semaphore(3)
     private val flightMutex = Mutex()
+
+    /**
+     * Repository-owned scope for single-flight network loads. Loads must NOT live in the caller's scope:
+     * when the first caller (e.g. a screen's ViewModel job) is cancelled, every other caller awaiting the same
+     * shared request would otherwise receive a spurious CancellationException and be stuck in "loading".
+     * Failures are returned as values, so a plain SupervisorJob is sufficient.
+     */
+    private val loadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Starts [block] once per [key]; concurrent callers share the same Deferred (no duplicate requests). */
+    private suspend fun <T> singleFlight(
+        map: ConcurrentHashMap<String, Deferred<T>>,
+        key: String,
+        block: suspend () -> T
+    ): T {
+        val deferred = flightMutex.withLock {
+            map[key]?.takeIf { it.isActive } ?: loadScope.async(start = CoroutineStart.LAZY) { block() }.also { d ->
+                map[key] = d
+                d.invokeOnCompletion { map.remove(key, d) }
+                d.start()
+            }
+        }
+        return deferred.await()
+    }
 
     data class SubjectsLoadResult(
         val subjects: List<WorkbookSubject>,
@@ -91,32 +118,62 @@ class WorkbookRepository @Inject constructor(
 
     private suspend fun readCache(): WorkbookCacheStore = storeMutex.withLock {
         memoryCache?.let { return@withLock it }
-        val loaded = withContext(Dispatchers.IO) {
-            if (!cacheFile.isFile) WorkbookCacheStore()
-            else runCatching { http.json.decodeFromString<WorkbookCacheStore>(cacheFile.readText(Charsets.UTF_8)) }
-                .getOrElse { WorkbookCacheStore() }
-        }
+        val loaded = loadCacheFromDisk()
         memoryCache = loaded
         loaded
     }
 
+    /**
+     * Reads the persisted cache and repairs it in place: a corrupt file is quarantined (not silently reused),
+     * invalid/empty entries are dropped, legacy entries are kept as offline fallback but forced to refresh,
+     * and obviously broken downloaded page files are purged. Runs once per process (under [storeMutex]).
+     */
+    private suspend fun loadCacheFromDisk(): WorkbookCacheStore = withContext(Dispatchers.IO) {
+        val raw: WorkbookCacheStore? = if (!cacheFile.isFile) null else {
+            runCatching { http.json.decodeFromString<WorkbookCacheStore>(cacheFile.readText(Charsets.UTF_8)) }
+                .getOrElse {
+                    runCatching { cacheFile.copyTo(File(cacheFile.parentFile, "${cacheFile.name}.corrupt"), overwrite = true) }
+                    runCatching { cacheFile.delete() }
+                    null
+                }
+        }
+        val base = raw ?: WorkbookCacheStore(schemaVersion = WorkbookCacheSanitizer.CURRENT_SCHEMA)
+        val repaired = WorkbookCacheSanitizer.sanitize(base)
+        if (raw != null && repaired != raw) {
+            runCatching { writeCacheFile(repaired) }
+        }
+        runCatching { purgeBrokenDownloads() }
+        repaired
+    }
+
+    private fun writeCacheFile(store: WorkbookCacheStore) {
+        val tmp = File(cacheFile.parentFile, "${cacheFile.name}.tmp")
+        tmp.writeText(http.json.encodeToString(store), Charsets.UTF_8)
+        if (!tmp.renameTo(cacheFile)) {
+            runCatching { tmp.copyTo(cacheFile, overwrite = true) }
+            runCatching { tmp.delete() }
+        }
+    }
+
+    /** Deletes zero-length, orphan `.part` and non-image/HTML payloads left by interrupted or failed downloads. */
+    private fun purgeBrokenDownloads() {
+        if (!downloadsDir.isDirectory) return
+        val now = System.currentTimeMillis()
+        downloadsDir.walkTopDown().filter { it.isFile }.forEach { f ->
+            val broken = when {
+                f.name.endsWith(".part") -> now - f.lastModified() > 60L * 60_000L
+                else -> !WorkbookFileValidator.isPlausible(f, f.extension)
+            }
+            if (broken) runCatching { f.delete() }
+        }
+    }
+
     private suspend fun updateCache(transform: (WorkbookCacheStore) -> WorkbookCacheStore): WorkbookCacheStore =
         storeMutex.withLock {
-            val current = memoryCache ?: withContext(Dispatchers.IO) {
-                if (!cacheFile.isFile) WorkbookCacheStore()
-                else runCatching { http.json.decodeFromString<WorkbookCacheStore>(cacheFile.readText(Charsets.UTF_8)) }
-                    .getOrElse { WorkbookCacheStore() }
-            }
-            val next = transform(current)
+            val current = memoryCache ?: loadCacheFromDisk()
+            val next = transform(current).copy(schemaVersion = WorkbookCacheSanitizer.CURRENT_SCHEMA)
             memoryCache = next
-            withContext(Dispatchers.IO) {
-                val tmp = File(cacheFile.parentFile, "${cacheFile.name}.tmp")
-                tmp.writeText(http.json.encodeToString(next), Charsets.UTF_8)
-                if (!tmp.renameTo(cacheFile)) {
-                    runCatching { tmp.copyTo(cacheFile, overwrite = true) }
-                    runCatching { tmp.delete() }
-                }
-            }
+            withContext(Dispatchers.IO) { writeCacheFile(next) }
             next
         }
 
@@ -153,7 +210,7 @@ class WorkbookRepository @Inject constructor(
         readDrafts().draftsByKey[draftKey(ownerKey, accountId, lessonScheduleItemId)]
 
     suspend fun getCachedWorkForLesson(accountId: String, lessonScheduleItemId: Long): WorkbookWorkDetail? =
-        readCache().detailsByKey[detailKey(accountId, lessonScheduleItemId)]
+        readCache().detailsByKey[detailKey(accountId, lessonScheduleItemId)]?.takeIf { WorkbookCacheSanitizer.isUsable(it) }
 
     suspend fun getCachedLatestWorks(accountId: String): List<WorkbookWorkSummary> =
         readCache().latestByAccount[accountId].orEmpty()
@@ -176,89 +233,115 @@ class WorkbookRepository @Inject constructor(
         val cache = readCache()
         val lastAt = cache.cachedAtByAccount[account.id] ?: 0L
         val cachedList = cache.latestByAccount[account.id].orEmpty()
-        if (!forceRefresh && cachedList.isNotEmpty() && System.currentTimeMillis() - lastAt < OVERVIEW_TTL_MS) {
+        val now = System.currentTimeMillis()
+        if (!forceRefresh && cachedList.isNotEmpty() && lastAt > 0L && (now - lastAt) in 0L until OVERVIEW_TTL_MS) {
             return cachedList
         }
-        return coroutineScope {
-            val deferred = flightMutex.withLock {
-                inFlightOverview[account.id]?.takeIf { it.isActive } ?: async(Dispatchers.IO) {
-                    try {
-                        val ctx = http.resolveStudentContext(account)
-                        val fresh = client.fetchLatestWorks(account, ctx)
-                        if (fresh.isNotEmpty()) {
-                            updateCache { prev ->
-                                val markMap = prev.markToLessonKey.toMutableMap()
-                                fresh.forEach { w ->
-                                    val key = detailKey(account.id, w.lessonScheduleItemId)
-                                    w.marks.filter { it.id > 0L }.forEach { m ->
-                                        markMap["${account.id}|${m.id}"] = key
-                                    }
-                                }
-                                prev.copy(
-                                    latestByAccount = prev.latestByAccount + (account.id to fresh),
-                                    markToLessonKey = markMap,
-                                    cachedAtByAccount = prev.cachedAtByAccount + (account.id to System.currentTimeMillis())
-                                )
-                            }
-                            fresh
-                        } else {
-                            cachedList
-                        }
-                    } finally {
-                        inFlightOverview.remove(account.id)
-                    }
-                }.also { inFlightOverview[account.id] = it }
+        return singleFlight(inFlightOverview, account.id) {
+            val fresh = WorkbookRetry.withBackoff {
+                val ctx = http.resolveStudentContext(account)
+                client.fetchLatestWorks(account, ctx)
             }
-            deferred.await()
+            if (fresh.isNotEmpty()) {
+                updateCache { prev ->
+                    val markMap = prev.markToLessonKey.toMutableMap()
+                    fresh.forEach { w ->
+                        val key = detailKey(account.id, w.lessonScheduleItemId)
+                        w.marks.filter { it.id > 0L }.forEach { m ->
+                            markMap["${account.id}|${m.id}"] = key
+                        }
+                    }
+                    prev.copy(
+                        latestByAccount = prev.latestByAccount + (account.id to fresh),
+                        markToLessonKey = markMap,
+                        cachedAtByAccount = prev.cachedAtByAccount + (account.id to System.currentTimeMillis())
+                    )
+                }
+                fresh
+            } else {
+                cachedList
+            }
         }
     }
 
+    /**
+     * Compatibility wrapper over [loadWorkResult]: returns the work (fresh, or the last good cached copy when the
+     * server is temporarily unavailable), `null` when the work really does not exist, and throws on failure
+     * when nothing is cached - so callers can show an error / "Повторить" instead of an empty page.
+     */
     suspend fun loadWorkForLesson(
         account: DiaryAccountEntity,
         lessonScheduleItemId: Long,
         preferredType: WorkbookWorkType = WorkbookWorkType.INDEPENDENT_WORK,
-        forceRefresh: Boolean = false
-    ): WorkbookWorkDetail? {
-        if (lessonScheduleItemId <= 0L) return null
-        val key = detailKey(account.id, lessonScheduleItemId)
-        val cached = readCache().detailsByKey[key]
-        if (!forceRefresh && cached != null && System.currentTimeMillis() - cached.cachedAtMs < DETAIL_TTL_MS) {
-            return cached
-        }
-        return coroutineScope {
-            val deferred = flightMutex.withLock {
-                inFlightDetail[key]?.takeIf { it.isActive } ?: async(Dispatchers.IO) {
-                    try {
-                        val ctx = http.resolveStudentContext(account)
-                        val primary = client.fetchWorkDetail(account, ctx, lessonScheduleItemId, preferredType)
-                        val fallbackType = if (preferredType == WorkbookWorkType.INDEPENDENT_WORK) {
-                            WorkbookWorkType.CONTROL_WORK
-                        } else {
-                            WorkbookWorkType.INDEPENDENT_WORK
-                        }
-                        val detail = primary ?: client.fetchWorkDetail(account, ctx, lessonScheduleItemId, fallbackType)
-                        if (detail != null) {
-                            updateCache { prev ->
-                                val markMap = prev.markToLessonKey.toMutableMap()
-                                detail.marks.filter { it.id > 0L }.forEach { m ->
-                                    markMap["${account.id}|${m.id}"] = key
-                                }
-                                prev.copy(
-                                    detailsByKey = prev.detailsByKey + (key to detail),
-                                    markToLessonKey = markMap
-                                )
-                            }
-                        }
-                        detail ?: cached
-                    } finally {
-                        inFlightDetail.remove(key)
-                    }
-                }.also { inFlightDetail[key] = it }
-            }
-            deferred.await()
-        }
+        forceRefresh: Boolean = false,
+        autoRetry: Boolean = true
+    ): WorkbookWorkDetail? = when (val r = loadWorkResult(account, lessonScheduleItemId, preferredType, forceRefresh, autoRetry)) {
+        is WorkLoadOutcome.Success -> r.detail
+        WorkLoadOutcome.Empty -> null
+        is WorkLoadOutcome.Error -> throw MeshWorkbookClient.WorkbookHttpException(r.kind, r.message)
     }
 
+    /**
+     * Single entry point for loading one work. States are explicit and a failure is never written to the cache:
+     * - fresh cache hit -> Success
+     * - 404 for every work type -> Empty (nothing cached)
+     * - temporary failure -> up to [WorkbookRetry.DEFAULT_MAX_ATTEMPTS] attempts with exponential backoff, then
+     *   Success(stale = true) if a previously loaded copy exists, otherwise Error(transient = true)
+     * Concurrent callers for the same lesson share one request (see [singleFlight]).
+     */
+    internal suspend fun loadWorkResult(
+        account: DiaryAccountEntity,
+        lessonScheduleItemId: Long,
+        preferredType: WorkbookWorkType = WorkbookWorkType.INDEPENDENT_WORK,
+        forceRefresh: Boolean = false,
+        autoRetry: Boolean = true
+    ): WorkLoadOutcome {
+        if (lessonScheduleItemId <= 0L) return WorkLoadOutcome.Empty
+        val key = detailKey(account.id, lessonScheduleItemId)
+        val cached = readCache().detailsByKey[key]?.takeIf { WorkbookCacheSanitizer.isUsable(it) }
+        val now = System.currentTimeMillis()
+        if (!forceRefresh && cached != null && cached.cachedAtMs > 0L &&
+            (now - cached.cachedAtMs) in 0L until DETAIL_TTL_MS
+        ) {
+            return WorkLoadOutcome.Success(cached)
+        }
+        return singleFlight(inFlightDetail, key) {
+            try {
+                val fetched = WorkbookRetry.withBackoff(maxAttempts = if (autoRetry) WorkbookRetry.DEFAULT_MAX_ATTEMPTS else 1) {
+                    val ctx = http.resolveStudentContext(account)
+                    val primary = client.fetchWorkDetail(account, ctx, lessonScheduleItemId, preferredType)
+                    val fallbackType = if (preferredType == WorkbookWorkType.INDEPENDENT_WORK) {
+                        WorkbookWorkType.CONTROL_WORK
+                    } else {
+                        WorkbookWorkType.INDEPENDENT_WORK
+                    }
+                    primary ?: client.fetchWorkDetail(account, ctx, lessonScheduleItemId, fallbackType)
+                }
+                if (fetched != null) {
+                    updateCache { prev ->
+                        val markMap = prev.markToLessonKey.toMutableMap()
+                        fetched.marks.filter { it.id > 0L }.forEach { m ->
+                            markMap["${account.id}|${m.id}"] = key
+                        }
+                        prev.copy(
+                            detailsByKey = prev.detailsByKey + (key to fetched),
+                            markToLessonKey = markMap
+                        )
+                    }
+                    WorkLoadOutcome.Success(fetched)
+                } else if (cached != null) {
+                    WorkLoadOutcome.Success(cached, stale = true)
+                } else {
+                    WorkLoadOutcome.Empty
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                if (cached != null) WorkLoadOutcome.Success(cached, stale = true)
+                else WorkbookRetry.classify(t)
+            }
+        }
+    }
     /**
      * Resolves an Electronic Notebook submission linked to a grade either by `lessonScheduleItemId`
      * or by `markId` from cached/fetched workbook overview. Returns null if no work is linked.
@@ -494,13 +577,45 @@ class WorkbookRepository @Inject constructor(
         val safeName = file.fileName.replace(Regex("""[^\w.\-а-яА-ЯёЁ ]+"""), "_").ifBlank { "work_${file.orderNumber}.${file.extension.ifBlank { "bin" }}" }
         val scopedDir = scopedDownloadsDir(ownerKey, account.id)
         val dest = File(scopedDir, "${file.fileUuid.ifBlank { file.hashCode().toString() }}_$safeName")
-        if (dest.isFile && dest.length() > 0L) return Result.success(dest)
+        val ext = file.extension.ifBlank { safeName.substringAfterLast('.', "") }
+
+        // A previously stored copy is trusted only if it still looks like the expected file type.
+        // Otherwise (HTML error page, truncated blob, zero bytes) it is deleted and downloaded again, so a single bad
+        // response can never make a page "permanently unloadable".
+        suspend fun cachedCopyOrNull(): File? = withContext(Dispatchers.IO) {
+            if (!dest.isFile) return@withContext null
+            if (WorkbookFileValidator.isPlausible(dest, ext)) dest
+            else { runCatching { dest.delete() }; null }
+        }
+        cachedCopyOrNull()?.let { return Result.success(it) }
         return previewSemaphore.withPermit {
-            if (dest.isFile && dest.length() > 0L) Result.success(dest)
-            else http.downloadToFile(account, file.fileLink, dest)
+            cachedCopyOrNull()?.let { return@withPermit Result.success(it) }
+            try {
+                val result = WorkbookRetry.withBackoff(isTransient = ::isTransientDownloadFailure) {
+                    val r = http.downloadToFile(account, file.fileLink, dest)
+                    val f = r.getOrThrow()
+                    if (!WorkbookFileValidator.isPlausible(f, ext)) {
+                        runCatching { f.delete() }
+                        throw IOException("Сервер вернул повреждённый файл. Повторите попытку.")
+                    }
+                    f
+                }
+                Result.success(result)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                runCatching { dest.delete() }
+                Result.failure(t)
+            }
         }
     }
 
+    private fun isTransientDownloadFailure(t: Throwable): Boolean =
+        WorkbookRetry.isTransientFailure(t) ||
+            (t is IOException && t !is MeshWorkbookClient.WorkbookHttpException &&
+                t.message?.let { m ->
+                    !m.contains("Недопустимая ссылка") && !m.contains("слишком большой") && !m.contains("войти", ignoreCase = true)
+                } != false)
     suspend fun loadCachedSubjects(ownerKey: String, accountId: String): Pair<List<WorkbookSubject>, List<WorkbookPeriod>> {
         val cache = readCache()
         val k = accountScopeKey(ownerKey, accountId)
@@ -514,60 +629,49 @@ class WorkbookRepository @Inject constructor(
     ): SubjectsLoadResult {
         val k = accountScopeKey(ownerKey, account.id)
         val cache = readCache()
-        val cachedSubjects = cache.subjectsByAccount[k]
+        val cachedSubjects = cache.subjectsByAccount[k]?.takeIf { it.isNotEmpty() }
         val cachedPeriods = cache.periodsByAccount[k].orEmpty()
         val cachedAt = cache.subjectsCachedAtByAccount[k] ?: 0L
-        if (!forceRefresh && cachedSubjects != null && System.currentTimeMillis() - cachedAt < OVERVIEW_TTL_MS) {
+        val now = System.currentTimeMillis()
+        if (!forceRefresh && cachedSubjects != null && cachedAt > 0L && (now - cachedAt) in 0L until OVERVIEW_TTL_MS) {
             return SubjectsLoadResult(subjects = cachedSubjects, periods = cachedPeriods)
         }
-        return coroutineScope {
-            val deferred = flightMutex.withLock {
-                inFlightSubjects[k]?.takeIf { it.isActive } ?: async(Dispatchers.IO) {
-                    try {
-                        val ctx = http.resolveStudentContext(account)
-                        val subjects = client.fetchSubjects(account, ctx)
-                        val periods = runCatching { client.fetchPeriods(account, ctx) }.getOrDefault(cachedPeriods)
-                        updateCache { prev ->
-                            prev.copy(
-                                subjectsByAccount = prev.subjectsByAccount + (k to subjects),
-                                periodsByAccount = prev.periodsByAccount + (k to periods),
-                                subjectsCachedAtByAccount = prev.subjectsCachedAtByAccount + (k to System.currentTimeMillis())
-                            )
-                        }
-                        SubjectsLoadResult(subjects = subjects, periods = periods)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: MeshWorkbookClient.WorkbookHttpException) {
-                        SubjectsLoadResult(
-                            subjects = cachedSubjects.orEmpty(),
-                            periods = cachedPeriods,
-                            offlineFallback = !cachedSubjects.isNullOrEmpty(),
-                            errorKind = e.kind,
-                            errorMessage = if (cachedSubjects.isNullOrEmpty()) e.message else null
+        return singleFlight(inFlightSubjects, k) {
+            try {
+                val (subjects, periods) = WorkbookRetry.withBackoff {
+                    val ctx = http.resolveStudentContext(account)
+                    val s = client.fetchSubjects(account, ctx)
+                    val p = runCatching { client.fetchPeriods(account, ctx) }.getOrDefault(cachedPeriods)
+                    s to p
+                }
+                // An empty answer is not remembered as "fresh": it is re-requested on the next open.
+                if (subjects.isNotEmpty()) {
+                    updateCache { prev ->
+                        prev.copy(
+                            subjectsByAccount = prev.subjectsByAccount + (k to subjects),
+                            periodsByAccount = prev.periodsByAccount + (k to periods),
+                            subjectsCachedAtByAccount = prev.subjectsCachedAtByAccount + (k to System.currentTimeMillis())
                         )
-                    } catch (e: Exception) {
-                        val kind = if (e.message?.contains("войти", ignoreCase = true) == true) {
-                            WorkbookErrorKind.SESSION_EXPIRED
-                        } else WorkbookErrorKind.NETWORK_ERROR
-                        SubjectsLoadResult(
-                            subjects = cachedSubjects.orEmpty(),
-                            periods = cachedPeriods,
-                            offlineFallback = !cachedSubjects.isNullOrEmpty(),
-                            errorKind = kind,
-                            errorMessage = if (cachedSubjects.isNullOrEmpty()) {
-                                if (kind == WorkbookErrorKind.SESSION_EXPIRED) "Сессия МЭШ истекла. Выполните вход заново."
-                                else "Не удалось загрузить предметы электронных тетрадей."
-                            } else null
-                        )
-                    } finally {
-                        inFlightSubjects.remove(k)
                     }
-                }.also { inFlightSubjects[k] = it }
+                }
+                SubjectsLoadResult(subjects = subjects, periods = periods)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                val err = WorkbookRetry.classify(t)
+                SubjectsLoadResult(
+                    subjects = cachedSubjects.orEmpty(),
+                    periods = cachedPeriods,
+                    offlineFallback = !cachedSubjects.isNullOrEmpty(),
+                    errorKind = err.kind,
+                    errorMessage = if (cachedSubjects.isNullOrEmpty()) {
+                        if (err.kind == WorkbookErrorKind.NETWORK_ERROR) "Не удалось загрузить предметы электронных тетрадей."
+                        else err.message
+                    } else null
+                )
             }
-            deferred.await()
         }
     }
-
     suspend fun loadCachedSubjectWorks(
         ownerKey: String,
         accountId: String,
@@ -575,7 +679,7 @@ class WorkbookRepository @Inject constructor(
         periodKey: String
     ): List<WorkbookWorkSummary>? {
         val cache = readCache()
-        return cache.worksBySubjectKey[subjectWorksKey(ownerKey, accountId, subjectId, periodKey)]
+        return cache.worksBySubjectKey[subjectWorksKey(ownerKey, accountId, subjectId, periodKey)]?.takeIf { it.isNotEmpty() }
     }
 
     suspend fun loadSubjectWorks(
@@ -589,61 +693,49 @@ class WorkbookRepository @Inject constructor(
     ): SubjectWorksLoadResult {
         val k = subjectWorksKey(ownerKey, account.id, subjectId, periodKey)
         val cache = readCache()
-        val cached = cache.worksBySubjectKey[k]
+        val cached = cache.worksBySubjectKey[k]?.takeIf { it.isNotEmpty() }
         val cachedAt = cache.worksCachedAtBySubjectKey[k] ?: 0L
-        if (!forceRefresh && cached != null && System.currentTimeMillis() - cachedAt < DETAIL_TTL_MS) {
+        val now = System.currentTimeMillis()
+        if (!forceRefresh && cached != null && cachedAt > 0L && (now - cachedAt) in 0L until DETAIL_TTL_MS) {
             return SubjectWorksLoadResult(works = cached)
         }
-        return coroutineScope {
-            val deferred = flightMutex.withLock {
-                inFlightSubjectWorks[k]?.takeIf { it.isActive } ?: async(Dispatchers.IO) {
-                    try {
-                        val ctx = http.resolveStudentContext(account)
-                        val works = client.fetchSubjectWorks(account, ctx, subjectId, startDate, endDate)
-                        updateCache { prev ->
-                            prev.copy(
-                                worksBySubjectKey = prev.worksBySubjectKey + (k to works),
-                                worksCachedAtBySubjectKey = prev.worksCachedAtBySubjectKey + (k to System.currentTimeMillis())
-                            )
-                        }
-                        SubjectWorksLoadResult(works = works)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: MeshWorkbookClient.WorkbookHttpException) {
-                        SubjectWorksLoadResult(
-                            works = cached.orEmpty(),
-                            offlineFallback = cached != null,
-                            errorKind = e.kind,
-                            errorMessage = if (cached == null) e.message else null
+        return singleFlight(inFlightSubjectWorks, k) {
+            try {
+                val works = WorkbookRetry.withBackoff {
+                    val ctx = http.resolveStudentContext(account)
+                    client.fetchSubjectWorks(account, ctx, subjectId, startDate, endDate)
+                }
+                if (works.isNotEmpty()) {
+                    updateCache { prev ->
+                        prev.copy(
+                            worksBySubjectKey = prev.worksBySubjectKey + (k to works),
+                            worksCachedAtBySubjectKey = prev.worksCachedAtBySubjectKey + (k to System.currentTimeMillis())
                         )
-                    } catch (e: Exception) {
-                        val kind = if (e.message?.contains("войти", ignoreCase = true) == true) {
-                            WorkbookErrorKind.SESSION_EXPIRED
-                        } else WorkbookErrorKind.NETWORK_ERROR
-                        SubjectWorksLoadResult(
-                            works = cached.orEmpty(),
-                            offlineFallback = cached != null,
-                            errorKind = kind,
-                            errorMessage = if (cached == null) {
-                                if (kind == WorkbookErrorKind.SESSION_EXPIRED) "Сессия МЭШ истекла. Выполните вход заново."
-                                else "Не удалось загрузить работы по предмету."
-                            } else null
-                        )
-                    } finally {
-                        inFlightSubjectWorks.remove(k)
                     }
-                }.also { inFlightSubjectWorks[k] = it }
+                }
+                SubjectWorksLoadResult(works = works)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                val err = WorkbookRetry.classify(t)
+                SubjectWorksLoadResult(
+                    works = cached.orEmpty(),
+                    offlineFallback = cached != null,
+                    errorKind = err.kind,
+                    errorMessage = if (cached == null) {
+                        if (err.kind == WorkbookErrorKind.NETWORK_ERROR) "Не удалось загрузить работы по предмету."
+                        else err.message
+                    } else null
+                )
             }
-            deferred.await()
         }
     }
-
     suspend fun loadWorkDetailForPreview(
         account: DiaryAccountEntity,
         lessonScheduleItemId: Long,
         workType: WorkbookWorkType
     ): WorkbookWorkDetail? = previewSemaphore.withPermit {
-        runCatching { loadWorkForLesson(account, lessonScheduleItemId, workType, forceRefresh = false) }.getOrNull()
+        runCatching { loadWorkForLesson(account, lessonScheduleItemId, workType, forceRefresh = false, autoRetry = false) }.getOrNull()
     }
 
     private fun accountScopeHash(ownerKey: String, accountId: String): String =

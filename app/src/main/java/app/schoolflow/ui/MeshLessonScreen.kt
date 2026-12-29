@@ -70,6 +70,7 @@ internal fun MeshLessonScreen(
     onWorkbookSubmit: (() -> Unit)? = null,
     onWorkbookDownloadFile: (suspend (WorkbookFile) -> Result<File>)? = null,
     onWorkbookClearMessage: (() -> Unit)? = null,
+    onWorkbookRetryLoad: (() -> Unit)? = null,
     back: () -> Unit
 ) {
     val context = LocalContext.current
@@ -152,11 +153,11 @@ internal fun MeshLessonScreen(
             val lessonInteractive = lessonClassified.filter { (_, cls) ->
                 cls is CdzContentClassification.Interactive ||
                     cls is CdzContentClassification.Mixed ||
-                    (cls is CdzContentClassification.Unsupported && cls.rawType == "challenge_ref")
+                    (cls is CdzContentClassification.Unsupported && cls.rawType in setOf("challenge_ref", "test_spec_ref"))
             }
             val lessonViewOnly = lessonClassified.filter { (_, cls) ->
                 cls is CdzContentClassification.ViewOnly ||
-                    (cls is CdzContentClassification.Unsupported && cls.rawType != "challenge_ref")
+                    (cls is CdzContentClassification.Unsupported && cls.rawType !in setOf("challenge_ref", "test_spec_ref"))
             }
             val lessonLoading = lessonClassified.filter { (_, cls) -> cls is CdzContentClassification.Loading }
             val lessonErrors = lessonClassified.filter { (_, cls) -> cls is CdzContentClassification.Error }
@@ -168,7 +169,7 @@ internal fun MeshLessonScreen(
                     val cls = resolveClassification(m)
                     if (cls is CdzContentClassification.ViewOnly ||
                         cls is CdzContentClassification.Mixed ||
-                        (cls is CdzContentClassification.Unsupported && cls.rawType != "challenge_ref")
+                        (cls is CdzContentClassification.Unsupported && cls.rawType !in setOf("challenge_ref", "test_spec_ref"))
                     ) m to cls else null
                 }
                 val combined = lessonViewOnly + lessonInteractive.filter { it.second is CdzContentClassification.Mixed } + extraFromHw
@@ -192,7 +193,7 @@ internal fun MeshLessonScreen(
                     val targetHw = task ?: tasks.firstOrNull { it.id == mat.homeworkId }
                     val assignId = if (targetHw != null) DigitalAssignmentMapper.assignmentIdFor(targetHw.id, mat) else "cdz:${mat.id}"
                     val existing = sessions[assignId]
-                    if (existing?.hasUnfinishedSession() == true) {
+                    if (existing?.hasUnfinishedSession(targetHw?.isCompleted == true) == true) {
                         onOpenCdz(targetHw, mat, existing.progress.mode, 0)
                     } else if (cls.canLaunchCdz) {
                         pendingLessonCdz = targetHw to (mat to cls)
@@ -413,7 +414,8 @@ internal fun MeshLessonScreen(
                             onWorkbookDownloadFile?.invoke(file)
                                 ?: Result.failure(IllegalStateException("Не удалось открыть файл."))
                         },
-                        onClearMessage = { onWorkbookClearMessage?.invoke() }
+                        onClearMessage = { onWorkbookClearMessage?.invoke() },
+                        onRetryLoad = onWorkbookRetryLoad
                     )
                 }
                 // 3. Ordinary homework section (each card separates view-only vs interactive materials).
@@ -589,7 +591,7 @@ internal fun MeshClassifiedMaterialRow(
         classification is CdzContentClassification.Loading -> "Проверяем содержимое…"
         classification is CdzContentClassification.Error -> "Ошибка проверки"
         classification is CdzContentClassification.Unsupported -> when (classification.rawType) {
-            "challenge_ref" -> "Цифровое задание МЭШ"
+            "challenge_ref", "test_spec_ref" -> "Цифровое задание МЭШ"
             "fizikon" -> "Внешний модуль «Облако знаний»"
             else -> "Внешний материал"
         }
@@ -651,7 +653,7 @@ internal fun MeshClassifiedMaterialRow(
                 }
             }
             classification is CdzContentClassification.Unsupported -> {
-                if (classification.rawType == "challenge_ref" && onOpenCdz != null) {
+                if (classification.rawType in setOf("challenge_ref", "test_spec_ref") && onOpenCdz != null) {
                     MeshAction("Открыть задание", Glyph.NEXT, onOpenCdz)
                 } else if (url != null) {
                     MeshAction("Открыть материал", Glyph.NEXT) {

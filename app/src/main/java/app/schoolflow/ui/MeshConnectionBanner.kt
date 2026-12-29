@@ -51,29 +51,30 @@ internal fun MeshConnectionBanner(notice: ConnectionNotice?, animations: Boolean
         val title = current.title.ifBlank {
             if (current.vpnRelated) "Рекомендуем отключить VPN" else "Нет связи с МЭШ"
         }
+        val c = LocalFlow.current
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF000000))
+                .background(c.background)
         ) {
             Box(
                 Modifier
                     .fillMaxWidth()
                     .height(0.5.dp)
-                    .background(Color(0xFF1A1A1D))
+                    .background(c.line)
             )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 104.dp)
-                    .background(Color(0xFF000000))
+                    .background(c.background)
                     .padding(start = FlowSpace.gutter, end = 6.dp, top = 18.dp, bottom = 18.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.Top
             ) {
                 FlowIcon(
                     if (current.vpnRelated) Glyph.SHIELD else Glyph.FLAG,
-                    Color.White.copy(alpha = 0.88f),
+                    c.text.copy(alpha = 0.88f),
                     Modifier.padding(top = 2.dp).size(22.dp)
                 )
                 Column(
@@ -82,19 +83,19 @@ internal fun MeshConnectionBanner(notice: ConnectionNotice?, animations: Boolean
                 ) {
                     Text(
                         text = title,
-                        color = Color.White,
+                        color = c.text,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Medium
                     )
                     Text(
                         text = current.text,
-                        color = Color(0xFFA0A0A6),
+                        color = c.secondary,
                         style = MaterialTheme.typography.bodyMedium
                     )
                     if (current.vpnRelated) {
                         Text(
                             text = if (showSplitTunnelTip) "Скрыть подсказку" else "Как настроить исключение?",
-                            color = LocalFlow.current.accent,
+                            color = c.accent,
                             style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier
                                 .padding(top = 2.dp)
@@ -107,7 +108,7 @@ internal fun MeshConnectionBanner(notice: ConnectionNotice?, animations: Boolean
                         ) {
                             Text(
                                 text = "Если ваш VPN поддерживает раздельное туннелирование, добавьте SchoolFlow или домены МЭШ в список исключений — тогда отключать VPN полностью не понадобится.",
-                                color = Color(0xFF8E8E93),
+                                color = c.tertiary,
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(top = 4.dp)
                             )
@@ -121,7 +122,7 @@ internal fun MeshConnectionBanner(notice: ConnectionNotice?, animations: Boolean
                         .springClickable(role = Role.Button, pressedScale = 0.9f, onClick = dismiss),
                     contentAlignment = Alignment.Center
                 ) {
-                    FlowIcon(Glyph.CLOSE, Color(0xFF8E8E93), Modifier.size(16.dp))
+                    FlowIcon(Glyph.CLOSE, c.tertiary, Modifier.size(16.dp))
                 }
             }
         }

@@ -42,7 +42,8 @@ class MeshWorkbookClient @Inject constructor(
 
     class WorkbookHttpException(
         val kind: WorkbookErrorKind,
-        override val message: String
+        override val message: String,
+        val retryable: Boolean = kind == WorkbookErrorKind.NETWORK_ERROR
     ) : IOException(message)
 
     private fun throwForHttpStatus(resp: MeshAuthorizedHttp.HttpResponse, fallback: String): Nothing {
@@ -58,7 +59,9 @@ class MeshWorkbookClient @Inject constructor(
             WorkbookErrorKind.RATE_LIMITED -> "Слишком много запросов к МЭШ. Повторите через минуту."
             else -> fallback
         }
-        throw WorkbookHttpException(kind, msg)
+        // Only 5xx / unknown statuses are temporary and worth retrying automatically; 4xx client errors are not.
+        val retryable = kind == WorkbookErrorKind.NETWORK_ERROR && resp.statusCode !in 400..499
+        throw WorkbookHttpException(kind, msg, retryable = retryable)
     }
 
     suspend fun fetchLatestWorks(
@@ -75,7 +78,12 @@ class MeshWorkbookClient @Inject constructor(
             roleIdHeader = ctx.roleId,
             allowGateFallback = true
         )
-        val arr = resp.element as? JsonArray ?: return emptyList()
+        if (!resp.isSuccessful) {
+            if (resp.statusCode == 404) return emptyList()
+            throwForHttpStatus(resp, "Не удалось загрузить последние работы.")
+        }
+        val arr = resp.element as? JsonArray
+            ?: throw WorkbookHttpException(WorkbookErrorKind.NETWORK_ERROR, "Сервер МЭШ вернул некорректный ответ.")
         return parseWorkSummaries(arr)
     }
 
@@ -131,7 +139,8 @@ class MeshWorkbookClient @Inject constructor(
             if (resp.statusCode == 404) return emptyList()
             throwForHttpStatus(resp, "Не удалось загрузить список предметов.")
         }
-        val arr = resp.element as? JsonArray ?: return emptyList()
+        val arr = resp.element as? JsonArray
+            ?: throw WorkbookHttpException(WorkbookErrorKind.NETWORK_ERROR, "Сервер МЭШ вернул некорректный ответ.")
         return arr.mapNotNull { el ->
             val o = el as? JsonObject ?: return@mapNotNull null
             val id = o.long("id") ?: return@mapNotNull null
@@ -163,7 +172,8 @@ class MeshWorkbookClient @Inject constructor(
             if (resp.statusCode == 404) return emptyList()
             throwForHttpStatus(resp, "Не удалось загрузить работы по предмету.")
         }
-        val arr = resp.element as? JsonArray ?: return emptyList()
+        val arr = resp.element as? JsonArray
+            ?: throw WorkbookHttpException(WorkbookErrorKind.NETWORK_ERROR, "Сервер МЭШ вернул некорректный ответ.")
         return parseWorkSummaries(arr, fallbackSubjectId = subjectId)
     }
 
@@ -186,11 +196,15 @@ class MeshWorkbookClient @Inject constructor(
         )
         if (resp.statusCode == 404) return null
         if (!resp.isSuccessful) {
-            if (resp.blockedByGate) throw IOException("Сервер временно недоступен. Попробуйте немного позже.")
-            return null
+            // Only a definitive 404 means "no such work". Everything else is a failure that must NOT be
+            // interpreted (or cached) as an empty/missing work.
+            if (resp.blockedByGate) throw WorkbookHttpException(WorkbookErrorKind.RATE_LIMITED, "Сервер временно недоступен. Попробуйте немного позже.")
+            throwForHttpStatus(resp, "Сервер МЭШ временно недоступен (код ${resp.statusCode}).")
         }
-        val obj = resp.element as? JsonObject ?: return null
-        return parseWorkDetail(obj)
+        val obj = resp.element as? JsonObject
+            ?: throw WorkbookHttpException(WorkbookErrorKind.NETWORK_ERROR, "Сервер МЭШ вернул некорректный ответ.")
+        val detail = parseWorkDetail(obj)
+        return detail.takeIf { it.studentWorkId > 0L || it.hasDisplayableContent }
     }
 
     suspend fun createStudentWork(

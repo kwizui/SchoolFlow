@@ -258,7 +258,9 @@ class StyledWidgetRenderer(private val context: Context) {
             val duration = copyText(R.string.widget_minutes_value, row.duration).takeIf { WidgetField.DURATION in fields }
             val time = if (start != null && end != null) "$start–$end" else start ?: end
             val room = snapshot.room(row)?.takeIf { WidgetField.ROOM in fields }
-            if (time != null || room != null) {
+            val subjectAvg = snapshot.subjectAverage(row)?.takeIf { WidgetField.SUBJECT_AVERAGE in fields }
+            val avgText = subjectAvg?.let { "ср. ${score(it, snapshot.data.config.decimals)}" }
+            if (time != null || room != null || avgText != null) {
                 if (time != null) result += text(
                     listOfNotNull(time, duration).joinToString(" · "), WidgetText.TIME, WidgetInk.TIME,
                     priority = basePriority, element = if (following) WidgetElement.NEXT else WidgetElement.INTERVAL,
@@ -268,6 +270,11 @@ class StyledWidgetRenderer(private val context: Context) {
                     app.schoolflow.domain.RoomFormat.formatRoomShort(room), WidgetText.ROOM, WidgetInk.ROOM,
                     priority = basePriority - 4, element = if (following) WidgetElement.NEXT else WidgetElement.ROOM,
                     glowTarget = GlowTarget.ROOM
+                )
+                if (avgText != null) result += text(
+                    avgText, WidgetText.NOTE, WidgetInk.ACCENT,
+                    priority = basePriority - 6, element = if (following) WidgetElement.NEXT else WidgetElement.GRADE,
+                    glowTarget = GlowTarget.SECONDARY
                 )
             } else if (duration != null) {
                 result += text(

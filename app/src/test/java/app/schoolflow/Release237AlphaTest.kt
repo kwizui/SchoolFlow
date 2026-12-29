@@ -1,4 +1,4 @@
-﻿package app.schoolflow
+package app.schoolflow
 
 import app.schoolflow.diary.DiaryProviderError
 import app.schoolflow.diary.decideConnectionNotice
@@ -21,9 +21,9 @@ import java.nio.file.Files
 class Release237AlphaTest {
     @Test
     fun versionMetadataMatches237Alpha() {
-        val expectedVersion = if (BuildConfig.IS_DEVELOPER_EDITION) "2.9.2-beta-dev" else "2.9.2-beta"
+        val expectedVersion = if (BuildConfig.IS_DEVELOPER_EDITION) "2.9.7-rc3-dev" else "2.9.7-rc3"
         assertEquals(expectedVersion, BuildConfig.VERSION_NAME)
-        assertEquals(95, BuildConfig.VERSION_CODE)
+        assertEquals(99, BuildConfig.VERSION_CODE)
     }
 
     @Test

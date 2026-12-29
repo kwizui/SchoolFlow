@@ -412,6 +412,21 @@ object OctoDiaryCompatibleParser {
         }
         marksArray.filterIsInstance<JsonObject>().forEach {
             collectTeacherDirectoryEntries(it, teacherDirectory)
+            rememberTeacher(meshMarkAuthorSelection(it))
+        }
+        // Only register explicit id -> name entries into the directory; never assign a subject teacher directly to marks.
+        subjectMarksArray.filterIsInstance<JsonObject>().forEach { sm ->
+            collectTeacherDirectoryEntries(sm, teacherDirectory)
+            (sm["marks"] as? JsonArray)?.filterIsInstance<JsonObject>()?.forEach { mk ->
+                collectTeacherDirectoryEntries(mk, teacherDirectory)
+                rememberTeacher(meshMarkAuthorSelection(mk))
+            }
+            (sm["periods"] as? JsonArray)?.filterIsInstance<JsonObject>()?.forEach { p ->
+                (p["marks"] as? JsonArray)?.filterIsInstance<JsonObject>()?.forEach { mk ->
+                    collectTeacherDirectoryEntries(mk, teacherDirectory)
+                    rememberTeacher(meshMarkAuthorSelection(mk))
+                }
+            }
         }
 
         scheduleItemsArray.forEach { el ->
@@ -535,14 +550,30 @@ object OctoDiaryCompatibleParser {
             } else null
             val refEnrichTeacher = matchedEnrichByRef?.teacher?.resolve(teacherDirectory)?.name
                 ?.let(::sanitizeTeacherName)?.takeIf { it.isNotBlank() && it.any(Char::isLetter) }
-            val markTeacher = sanitizeTeacherName(meshTeacherSelection(mark).resolve(teacherDirectory).name)
+            val markAuthorSel = meshMarkAuthorSelection(mark).resolve(teacherDirectory)
+            val markTeacher = sanitizeTeacherName(markAuthorSel.name)
                 .takeIf { it.isNotBlank() && it.any(Char::isLetter) }
+            // Never attribute a mark to a lesson teacher when the mark explicitly carries a DIFFERENT author/teacher ID.
+            fun lessonTeacherIds(ref: String?): Set<String> =
+                ref?.substringAfter('|', "")?.substringAfter('|', "")
+                    ?.split(',')?.map(String::trim)?.filter(String::isNotBlank)?.toSet().orEmpty()
+            fun compatibleWithMarkAuthor(ref: String?): Boolean {
+                if (markAuthorSel.ids.isEmpty()) return true
+                val lIds = lessonTeacherIds(ref)
+                return lIds.isEmpty() || lIds.intersect(markAuthorSel.ids).isNotEmpty()
+            }
+            val lessonTeacher = resolvedLesson
+                ?.takeIf { compatibleWithMarkAuthor(it.teacherRef) }
+                ?.teacher?.let(::sanitizeTeacherName)?.takeIf { it.isNotBlank() && it.any(Char::isLetter) }
+            val safeRefEnrichTeacher = refEnrichTeacher?.takeIf {
+                matchedEnrichByRef == null || compatibleWithMarkAuthor(matchedEnrichByRef.teacher.reference(matchedEnrichByRef.group))
+            }
             val resolvedTeacher = markTeacher
-                ?: resolvedLesson?.teacher?.let(::sanitizeTeacherName)?.takeIf { it.isNotBlank() && it.any(Char::isLetter) }
-                ?: refEnrichTeacher
-                ?: unambiguousDayTeacher
-                ?: unambiguousScheduleTeacher
-                ?: old?.teacherName?.takeIf { sameSubject && it.isNotBlank() }.orEmpty()
+                ?: lessonTeacher
+                ?: safeRefEnrichTeacher
+                ?: unambiguousDayTeacher?.takeIf { markAuthorSel.ids.isEmpty() }
+                ?: unambiguousScheduleTeacher?.takeIf { markAuthorSel.ids.isEmpty() }
+                ?: old?.teacherName?.takeIf { sameSubject && it.isNotBlank() && (markAuthorSel.ids.isEmpty() || markTeacher != null) }.orEmpty()
             val form = mark.str("control_form_name")
             gradesById[id] = ExternalGrade(
                 externalId = id,
@@ -761,7 +792,7 @@ object OctoDiaryCompatibleParser {
                 val markTeacher = (obj["marks"] as? JsonArray).orEmpty()
                     .filterIsInstance<JsonObject>()
                     .firstNotNullOfOrNull { mk ->
-                        sanitizeTeacherName(meshTeacherSelection(mk).resolve(teacherDirectory).name)
+                        sanitizeTeacherName(meshMarkAuthorSelection(mk).resolve(teacherDirectory).name)
                             .takeIf { it.isNotBlank() && it.any(Char::isLetter) }
                     }
                 if (markTeacher != null) {
@@ -1488,6 +1519,7 @@ object OctoDiaryCompatibleParser {
     }
 
     internal fun extractTeacherFullName(obj: JsonObject): String = meshTeacherSelection(obj).name
+    internal fun extractMarkTeacherFullName(obj: JsonObject): String = meshMarkAuthorSelection(obj).name
 
     internal fun extractRoomLabel(obj: JsonObject): String {
         val repRoom = (obj["replacement"] as? JsonObject)?.let { rep ->
@@ -1861,6 +1893,18 @@ object OctoDiaryCompatibleParser {
                     }
                 }
             }
+        }.groupBy { item ->
+            val tail = item.externalId.substringAfterLast(':', "")
+            val isUuid = tail.length == 36 && tail.count { it == '-' } == 4
+            if (isUuid && !item.externalId.startsWith("attachment:")) "uuid:${tail.lowercase()}" else "ext:${item.externalId}"
+        }.values.map { dupes ->
+            dupes.sortedWith(
+                compareBy<ExternalStudyMaterial>(
+                    { if (it.url.isNotBlank()) 0 else 1 },
+                    { if (it.externalId.startsWith("assigned:")) 0 else 1 },
+                    { if (it.url.contains("registration=", ignoreCase = true)) 0 else 1 }
+                )
+            ).first()
         }.distinctBy { it.externalId }
     }
 

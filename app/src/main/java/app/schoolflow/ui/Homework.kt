@@ -209,6 +209,8 @@ fun HomeworkScreen(
             }
         } else if (summary.canLaunchPassage) {
             pendingDigitalPick = row to summary
+        } else if (app.schoolflow.digital.DigitalAssignmentMapper.isHomeworkActionableDigital(summary)) {
+            onOpenDigitalAssignment?.invoke(row, summary, app.schoolflow.digital.DigitalExecutionMode.SOLO)
         }
     }
 
@@ -224,6 +226,21 @@ fun HomeworkScreen(
                 q in hay
             }
             .sortedWith(stableHomeworkSearchOrder)
+    }
+    val visibleSearchPotentialCdz = remember(isSearching, searchResults, resourcesByTask) {
+        if (!isSearching) emptyList()
+        else searchResults.take(30)
+            .flatMap { resourcesByTask[it.id].orEmpty() }
+            .filter { app.schoolflow.digital.DigitalAssignmentMapper.isDigitalMaterial(it) }
+            .distinctBy { app.schoolflow.digital.engine.CdzContentClassifier.canonicalKey(it) }
+    }
+    val searchClassifyKey = remember(visibleSearchPotentialCdz) {
+        visibleSearchPotentialCdz.map { app.schoolflow.digital.engine.CdzContentClassifier.fingerprint(it) }.sorted().joinToString(",")
+    }
+    LaunchedEffect(isSearching, searchClassifyKey, onClassifyMaterials != null) {
+        if (isSearching && onClassifyMaterials != null && visibleSearchPotentialCdz.isNotEmpty()) {
+            onClassifyMaterials(visibleSearchPotentialCdz)
+        }
     }
 
     fun jumpToDate(target: LocalDate) {
@@ -676,7 +693,7 @@ internal fun MinimizedDigitalSessionBanner(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF101012))
+            .background(c.raised)
             .springClickable(pressedScale = 0.98f) { onResume() }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -873,10 +890,11 @@ internal fun TaskCard(
             }
         }
 
-        // Strictly display «Пройти ЦДЗ» ONLY when interactive CDZ is confirmed!
-        // Lesson/view-only materials, «Открыть оригинал», and technical classification states
-        // never clutter homework cards (materials live exclusively on the Lesson page).
-        val confirmedDigital = digitalSummaries.filter { it.canLaunchPassage }
+        // Display confirmed interactive ЦДЗ plus actionable real MESH_LIVE references / loading / retry states
+        // so ЦДЗ never silently vanish from Homework cards. ViewOnly lesson materials remain on the Lesson page.
+        val confirmedDigital = digitalSummaries.filter {
+            app.schoolflow.digital.DigitalAssignmentMapper.isHomeworkActionableDigital(it)
+        }
         val activeSessionsForCard = activeDigitalSessions.filter { it.sessionActive && it.isMinimized }
         if (confirmedDigital.isNotEmpty() && (onOpenDigital != null || onResumeDigitalSession != null)) {
             Column(
@@ -944,9 +962,22 @@ internal fun TaskCard(
                                 }.joinToString(" · ")
                             } else {
                                 buildList {
-                                    add(if (digitalSummary.isMixedMaterial) "Теория + ЦДЗ" else "ЦДЗ")
+                                    when {
+                                        digitalSummary.classification is app.schoolflow.digital.engine.CdzContentClassification.Loading ->
+                                            add("Проверяем ЦДЗ…")
+                                        digitalSummary.classification is app.schoolflow.digital.engine.CdzContentClassification.Error -> {
+                                            if (digitalSummary.classification.kind == app.schoolflow.digital.engine.CdzClassificationErrorKind.AUTH_EXPIRED) {
+                                                add("Нужен вход в МЭШ")
+                                            } else {
+                                                add("Ошибка загрузки ЦДЗ")
+                                            }
+                                        }
+                                        digitalSummary.isMixedMaterial -> add("Теория + ЦДЗ")
+                                        else -> add("ЦДЗ")
+                                    }
                                     digitalSummary.totalQuestions?.takeIf { it > 0 }?.let { q -> add("$q вопр.") }
-                                    if (digitalSummary.answeredQuestions > 0 && (digitalSummary.totalQuestions ?: 0) > 0) {
+                                    val hasScore = digitalSummary.officialScoreText != null || digitalSummary.officialResultPercent != null
+                                    if (!hasScore && digitalSummary.answeredQuestions > 0 && (digitalSummary.totalQuestions ?: 0) > 0) {
                                         add("${digitalSummary.answeredQuestions}/${digitalSummary.totalQuestions}")
                                     }
                                     digitalSummary.officialScoreText?.let { score -> add(score) }
@@ -1012,7 +1043,12 @@ internal fun TaskCard(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    "Пройти ЦДЗ",
+                                    when {
+                                        digitalSummary.canLaunchPassage -> "Пройти ЦДЗ"
+                                        digitalSummary.classification is app.schoolflow.digital.engine.CdzContentClassification.Loading -> "Проверить"
+                                        digitalSummary.classification is app.schoolflow.digital.engine.CdzContentClassification.Error -> "Повторить"
+                                        else -> "Открыть ЦДЗ"
+                                    },
                                     style = MaterialTheme.typography.labelLarge,
                                     color = c.accent,
                                     maxLines = 1
@@ -1110,7 +1146,9 @@ internal fun TaskDetailSheet(
             val directFiles = resources.filter { it.isMeshHomeworkAttachment() }
             if (directFiles.isNotEmpty()) MeshHomeworkResources(directFiles, loadAttachment)
         }
-        val confirmedDetailDigital = digitalSummaries.filter { it.canLaunchPassage }
+        val confirmedDetailDigital = digitalSummaries.filter {
+            app.schoolflow.digital.DigitalAssignmentMapper.isHomeworkActionableDigital(it)
+        }
         if (confirmedDetailDigital.isNotEmpty() && onOpenDigital != null) {
             Section(if (confirmedDetailDigital.size > 1) "Цифровые задания (${confirmedDetailDigital.size})" else "Цифровое задание")
             confirmedDetailDigital.forEachIndexed { idx, summary ->
@@ -1151,7 +1189,16 @@ internal fun TaskDetailSheet(
                             .background(c.accent.copy(alpha = 0.14f))
                             .padding(horizontal = 12.dp, vertical = 7.dp)
                     ) {
-                        Text("Пройти ЦДЗ", style = MaterialTheme.typography.labelLarge, color = c.accent)
+                        Text(
+                            when {
+                                summary.canLaunchPassage -> "Пройти ЦДЗ"
+                                summary.classification is app.schoolflow.digital.engine.CdzContentClassification.Loading -> "Проверить"
+                                summary.classification is app.schoolflow.digital.engine.CdzContentClassification.Error -> "Повторить"
+                                else -> "Открыть ЦДЗ"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = c.accent
+                        )
                     }
                 }
             }

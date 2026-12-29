@@ -88,6 +88,7 @@ internal object WidgetAiCustomizer {
   "showProgress": true|false,
   "showRoom": true|false,
   "showIcon": true|false,
+  "showSubjectAverage": true|false,
   "showHeader": true|false,
   "showDate": true|false,
   "showTime": true|false,
@@ -321,6 +322,7 @@ ${WidgetCompositionPatch.schema}
         toggleField("showProgress", WidgetField.PROGRESS, "Показан прогресс", "Скрыт прогресс")
         toggleField("showRoom", WidgetField.ROOM, "Показан кабинет", "Скрыт кабинет")
         toggleField("showIcon", WidgetField.ICON, "Показаны иконки предметов", "Скрыты иконки предметов")
+        toggleField("showSubjectAverage", WidgetField.SUBJECT_AVERAGE, "Показан средний балл по предмету", "Скрыт средний балл по предмету")
         toggleField("showHeader", WidgetField.WEEKDAY, "Показана дата/шапка", "Скрыта шапка")
         toggleField("showDate", WidgetField.DATE, "Показана дата", "Скрыта дата")
         root.boolField("showTime")?.let { v ->

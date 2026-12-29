@@ -35,6 +35,7 @@ internal enum class WidgetField(val label: String) {
     WEEKDAY("День недели"), DATE("Дата"), REMAINING("Оставшиеся уроки"), COMPLETED("Завершённые уроки"),
     TOTAL("Всего уроков"), DAY_END("Конец учебного дня"), NEXT_START("Время до следующего урока"),
     BREAK_TIME("Продолжительность перемены"), HOMEWORK("Домашние задания"), AVERAGE("Средний балл"),
+    SUBJECT_AVERAGE("Средний балл по предмету"),
     GRADES("Последние оценки"), STATUS("Статус дня"), LABELS("Заголовки блоков"),
     TIMER_CAPTION("Подпись таймера"), DIVIDERS("Разделители"), TABLE("Список уроков"), SETTINGS("Кнопка редактора"), ADD_GRADE("Кнопка оценки")
 }

@@ -249,6 +249,7 @@ internal fun ApplySystemBars(palette: FlowColors, dark: Boolean) {
             isAppearanceLightStatusBars = !dark
             isAppearanceLightNavigationBars = !dark
         }
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(palette.background.toArgb()))
         window.statusBarColor = Color.Transparent.toArgb()
         window.navigationBarColor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false

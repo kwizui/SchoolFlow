@@ -8,6 +8,7 @@ import app.schoolflow.digital.MeshCdzEmptyMaterialsException
 import app.schoolflow.digital.MeshCdzInvalidLaunchLinkException
 import app.schoolflow.digital.MeshCdzNetworkException
 import app.schoolflow.digital.MeshCdzParseException
+import app.schoolflow.digital.MeshCdzServerLockedException
 import app.schoolflow.digital.MeshCdzServiceUnavailableException
 import app.schoolflow.digital.MeshCdzUnsupportedExternalException
 import java.io.IOException
@@ -38,6 +39,14 @@ sealed interface CdzError {
 
     data class SessionExpired(
         override val userMessage: String = "Сессия МЭШ истекла или доступ ограничен. Повторите вход."
+    ) : CdzError {
+        override val retryable: Boolean = false
+    }
+
+    data class ServerLocked(
+        val httpCode: Int,
+        val serverCode: String = "",
+        override val userMessage: String = "Задание закрыто или недоступно для прохождения на стороне МЭШ."
     ) : CdzError {
         override val retryable: Boolean = false
     }
@@ -90,6 +99,12 @@ object CdzErrorHandler {
         return when (err) {
             is MeshCdzAuthRequiredException ->
                 CdzError.SessionExpired(safeMsg.ifBlank { "Сессия МЭШ истекла или доступ ограничен. Повторите вход." })
+            is MeshCdzServerLockedException ->
+                CdzError.ServerLocked(
+                    httpCode = err.httpCode,
+                    serverCode = err.serverCode,
+                    userMessage = safeMsg.ifBlank { "Задание закрыто или недоступно для прохождения на стороне МЭШ." }
+                )
             is MeshCdzInvalidLaunchLinkException ->
                 CdzError.InvalidLaunchLink(safeMsg.ifBlank { "Ссылка на задание устарела. Обновите домашнее задание." })
             is MeshCdzNetworkException, is IOException ->
@@ -126,6 +141,7 @@ object CdzErrorHandler {
 
     fun toLoadState(error: CdzError): DigitalMaterialLoadState = when (error) {
         is CdzError.SessionExpired -> DigitalMaterialLoadState.AUTH_ERROR
+        is CdzError.ServerLocked -> DigitalMaterialLoadState.UNSUPPORTED_FORMAT
         is CdzError.Network -> DigitalMaterialLoadState.NETWORK_ERROR
         is CdzError.ServiceUnavailable,
         is CdzError.InvalidLaunchLink,
@@ -139,7 +155,8 @@ object CdzErrorHandler {
     fun toAvailabilityState(error: CdzError): DigitalAvailabilityState = when (error) {
         is CdzError.EmptyAssignment -> DigitalAvailabilityState.EMPTY
         is CdzError.InformationalOnly,
-        is CdzError.UnsupportedFormat -> DigitalAvailabilityState.UNSUPPORTED
+        is CdzError.UnsupportedFormat,
+        is CdzError.ServerLocked -> DigitalAvailabilityState.UNSUPPORTED
         is CdzError.Network,
         is CdzError.ServiceUnavailable,
         is CdzError.SessionExpired,

@@ -45,6 +45,11 @@ object SessionDiagnostics {
     private val bearerPattern = Regex("""(?i)\bbearer\s+[A-Za-z0-9\-._~+/]+=*""")
     private val basicPattern = Regex("""(?i)\bbasic\s+[A-Za-z0-9+/]+=*""")
     private val jwtPattern = Regex("""eyJ[A-Za-z0-9\-_]{8,}\.[A-Za-z0-9\-_]{8,}\.[A-Za-z0-9\-_]*""")
+    // Drop the whole value-bearing message for structured credentials and cookie jars.
+    // Individual values may contain delimiters, escaped JSON or multiple cookies.
+    private val privateField = Regex(
+        """(?i)\b(?:[\w-]*token(?:eom)?|(?:set[-_]?)?cookie[s]?|authcookiesjson|authorization|(?:oauth[-_]?)?client[-_]?secret|code[-_]?verifier|password|pass|pwd|sharing[-_]?key|session[-_]?(?:id[-_]?external|eom[-_]?profile)|api[-_]?key|ltpatoken2|aet)\b[\\'"\s]*(?:[:=]|%3[ad])"""
+    )
     private val headerSecretPattern = Regex("""(?i)\b(authorization|auth-token|cookie|set-cookie|x-auth-token|sharing-key)\s*[:=]\s*[^\r\n;,]+""")
     private val querySecretPattern = Regex(
         """(?i)\b(access_token|refresh_token|mesh_access_token|mesh_refresh_token|mos_access_token|mos_refresh_token|aupd_token|ltpatoken2|session-cookie|session-id-external|id_token|client_secret|password|pass|pwd|email-code|code|state|context|registration|actor|authurl|endpoint|fetch|ticket|sig|signature|elt|sharing_key|token|auth)=([^&\s;"']+)"""
@@ -107,6 +112,13 @@ object SessionDiagnostics {
     /** Strips secrets, tokens, cookies, headers, PII, UUIDs, and numeric path IDs. */
     fun redact(raw: String): String {
         if (raw.isBlank()) return ""
+        if (privateField.containsMatchIn(raw)) {
+            return buildString {
+                append("[REDACTED]")
+                if (uuidPattern.containsMatchIn(raw)) append(" <UUID>")
+                if (longIdPathPattern.containsMatchIn(raw)) append(" <ID>")
+            }
+        }
         return raw
             .replace(bearerPattern, "Bearer [REDACTED]")
             .replace(basicPattern, "Basic [REDACTED]")

@@ -31,11 +31,16 @@ import app.schoolflow.domain.Phase
 import app.schoolflow.domain.RangeKind
 import app.schoolflow.domain.TimedLesson
 import app.schoolflow.domain.average
+import app.schoolflow.domain.currentAcademicPeriod
 import app.schoolflow.domain.during
 import app.schoolflow.domain.elapsedFraction
+import app.schoolflow.domain.findFinalGradeForPeriod
+import app.schoolflow.domain.gradesForPeriod
+import app.schoolflow.domain.orderedAcademicPeriods
 import app.schoolflow.domain.secondsLeft
 import app.schoolflow.domain.minuteText
 import app.schoolflow.domain.ranges
+import app.schoolflow.data.schoolDateRange
 import app.schoolflow.text
 import app.schoolflow.ui.dateShort
 import app.schoolflow.ui.ru
@@ -59,10 +64,38 @@ internal class WidgetSnapshot(val data: SchoolData, val day: DayStatus) {
     val weeklyMean by lazy {
         data.average(data.grades.during(data.ranges(RangeKind.WEEK, day.date).current))
     }
+    private val orderedPeriods by lazy {
+        data.orderedAcademicPeriods(day.date).filter {
+            it.startDay <= it.endDay && it.startDay in schoolDateRange && it.endDay in schoolDateRange
+        }
+    }
+    private val activePeriod by lazy {
+        data.currentAcademicPeriod(day.date)?.takeIf { it in orderedPeriods } ?: orderedPeriods.lastOrNull()
+    }
+    private val periodGradesBySubject by lazy {
+        val period = activePeriod
+        val scoped = if (period != null) data.gradesForPeriod(period) else data.grades
+        scoped.groupBy { it.subjectId }
+    }
+    private val finalsBySubject by lazy {
+        data.journalFinalGrades.groupBy { it.subjectId }
+    }
 
     fun subject(row: TimedLesson?) = subjects[row?.lesson?.subjectId]
     fun name(row: TimedLesson?) = subject(row)?.name?.trim()?.takeIf(String::isNotEmpty)
     fun room(row: TimedLesson?) = app.schoolflow.domain.RoomFormat.sanitizeRoom(row?.lesson?.room).takeIf(String::isNotEmpty)
+    fun subjectAverage(row: TimedLesson?): Double? = row?.lesson?.subjectId?.let(::subjectAverageById)
+    fun subjectAverageById(subjectId: String): Double? {
+        val period = activePeriod
+        val official = period?.let { p ->
+            findFinalGradeForPeriod(finalsBySubject[subjectId].orEmpty(), subjectId, p, orderedPeriods.indexOf(p))
+                ?.weightedAverage
+                ?.takeIf { it.isFinite() && it in 1.0..5.0 }
+        }
+        if (official != null) return official
+        return average(periodGradesBySubject[subjectId].orEmpty(), data.config.weighted)
+            ?.takeIf { it.isFinite() && it in 1.0..5.0 }
+    }
 }
 
 internal class WidgetRenderer(
@@ -153,6 +186,8 @@ internal class WidgetRenderer(
         h = 31 * h + day.today.hashCode()
         h = 31 * h + snapshot.data.subjects.hashCode()
         h = 31 * h + snapshot.data.grades.hashCode()
+        h = 31 * h + snapshot.data.journalFinalGrades.hashCode()
+        h = 31 * h + snapshot.data.periods.hashCode()
         h = 31 * h + snapshot.data.homework.hashCode()
         h = 31 * h + snapshot.data.config.hashCode()
         return h

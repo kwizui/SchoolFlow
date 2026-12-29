@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -18,6 +19,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,9 +54,9 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 
-private val SurfaceFlat = Color(0xFF101012)
-private val SurfaceElevated = Color(0xFF17171A)
-private val Subsurface = Color(0xFF1F1F24)
+private val SurfaceFlat: Color @Composable get() = LocalFlow.current.surface
+private val SurfaceElevated: Color @Composable get() = LocalFlow.current.raised
+private val Subsurface: Color @Composable get() = LocalFlow.current.selectedSurface
 
 /**
  * Unified AMOLED Dark Minimal spacing tokens for all ЦДЗ question formats.
@@ -136,6 +138,15 @@ internal fun AmoledTextField(
 ) {
     val c = LocalFlow.current
     var focused by remember { mutableStateOf(false) }
+    var localText by remember { mutableStateOf(value) }
+    var lastSent by remember { mutableStateOf(value) }
+    // Sync external updates (question navigation, AI fill, server restore) without echoing stale async writes.
+    LaunchedEffect(value) {
+        if (value != lastSent) {
+            localText = value
+            lastSent = value
+        }
+    }
     val borderColor by animateColorAsState(
         targetValue = if (focused) c.accent.copy(alpha = 0.85f) else c.fieldOutline,
         animationSpec = tween(150),
@@ -149,7 +160,7 @@ internal fun AmoledTextField(
             .border(1.dp, borderColor, RoundedCornerShape(CdzSpacing.cardRadius))
             .padding(CdzSpacing.fieldInnerPadding)
     ) {
-        if (value.isEmpty()) {
+        if (localText.isEmpty()) {
             Text(
                 text = placeholder,
                 style = MaterialTheme.typography.bodyLarge,
@@ -157,8 +168,12 @@ internal fun AmoledTextField(
             )
         }
         BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
+            value = localText,
+            onValueChange = { incoming ->
+                localText = incoming
+                lastSent = incoming
+                onValueChange(incoming)
+            },
             singleLine = singleLine,
             minLines = minLines,
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text),
@@ -186,6 +201,8 @@ fun DigitalQuestionRenderer(
 ) {
     val c = LocalFlow.current
     Column(modifier = modifier.fillMaxWidth()) {
+        val imageGroups = question.groupHeaders.takeIf { it.isNotEmpty() && it.all { group -> group.imagePosition != null } }
+        var selectedGroup by rememberSaveable(question.id) { mutableIntStateOf(0) }
         val isInlinePreview = (question.type == DigitalQuestionType.INLINE_CHOICE || question.type == DigitalQuestionType.FILL_BLANKS) &&
             question.blankTemplate.isNotBlank() &&
             question.blankTemplateReplacesPrompt
@@ -206,7 +223,11 @@ fun DigitalQuestionRenderer(
             if (!isInlinePreview) Spacer(Modifier.height(CdzSpacing.conditionToInstruction))
             Column(verticalArrangement = Arrangement.spacedBy(CdzSpacing.betweenFields)) {
                 question.blocks.forEach { block ->
-                    DigitalContentBlockView(block, onOpenOfficialUrl, imageLoader)
+                    if (imageGroups != null && block is DigitalContentBlock.ImageBlock && block === question.blocks.last()) {
+                        RemoteSafeImageCard(block, imageLoader, imageGroups, selectedGroup) { selectedGroup = it }
+                    } else {
+                        DigitalContentBlockView(block, onOpenOfficialUrl, imageLoader)
+                    }
                 }
             }
         }
@@ -275,7 +296,9 @@ fun DigitalQuestionRenderer(
                     OrderingInput(question, answer, onAnswerChange)
                 }
             }
-            DigitalQuestionType.GROUPS -> GroupsInput(question, answer, onAnswerChange)
+            DigitalQuestionType.GROUPS -> if (imageGroups != null) {
+                ImageGroupInput(question, answer, selectedGroup, { selectedGroup = it }, onAnswerChange)
+            } else GroupsInput(question, answer, onAnswerChange)
             DigitalQuestionType.TABLE_INPUT -> TableInput(question, answer, onAnswerChange)
             DigitalQuestionType.GRID_INPUT -> GridInput(question, answer, onAnswerChange)
             DigitalQuestionType.INLINE_CHOICE -> InlineChoiceInput(question, answer, onAnswerChange, onOpenOfficialUrl)
@@ -473,7 +496,10 @@ private fun MediaNoticeRow(title: String, url: String, onOpenUrl: (String) -> Un
 @Composable
 private fun RemoteSafeImageCard(
     block: DigitalContentBlock.ImageBlock,
-    imageLoader: (suspend (String) -> ByteArray?)?
+    imageLoader: (suspend (String) -> ByteArray?)?,
+    positions: List<DigitalQuestionOption> = emptyList(),
+    selected: Int = 0,
+    select: (Int) -> Unit = {}
 ) {
     val c = LocalFlow.current
     val safeUrl = remember(block.url) { DigitalAssignmentValidator.isSafeHttpsUrl(block.url) }
@@ -513,7 +539,31 @@ private fun RemoteSafeImageCard(
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val bmp = bitmap
-        if (bmp != null) {
+        if (bmp != null && positions.isNotEmpty()) {
+            BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(bmp.width.toFloat() / bmp.height)) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = block.altText.ifBlank { "Области для сопоставления" },
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp))
+                )
+                positions.forEachIndexed { index, group ->
+                    val pos = group.imagePosition ?: return@forEachIndexed
+                    val size = 30.dp
+                    val left = (maxWidth * (pos.xPercent / 100f) - size / 2).coerceIn(0.dp, (maxWidth - size).coerceAtLeast(0.dp))
+                    val top = (maxHeight * (pos.yPercent / 100f) - size / 2).coerceIn(0.dp, (maxHeight - size).coerceAtLeast(0.dp))
+                    Box(
+                        Modifier.offset(left, top).size(size).clip(CircleShape)
+                            .background(if (selected == index) c.accent else c.surface)
+                            .border(1.dp, c.accent, CircleShape)
+                            .springClickable { select(index) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("${index + 1}", color = if (selected == index) c.onAccent else c.text)
+                    }
+                }
+            }
+        } else if (bmp != null) {
             Image(
                 bitmap = bmp.asImageBitmap(),
                 contentDescription = block.altText.ifBlank { block.caption }.ifBlank { "Иллюстрация к заданию" },
@@ -676,22 +726,28 @@ private fun MatchingInput(
     question: DigitalQuestion,
     answer: DigitalAnswer,
     onChange: (DigitalAnswer) -> Unit,
-    @Suppress("UNUSED_PARAMETER") imageLoader: (suspend (String) -> ByteArray?)?
+    imageLoader: (suspend (String) -> ByteArray?)?
 ) {
     val c = LocalFlow.current
     val haptics = LocalHaptics.current
     val fontScale = LocalDensity.current.fontScale
     val pairs = (answer as? DigitalAnswer.Matching)?.pairs.orEmpty()
     val sources = remember(question.matchingSources, question.matchingPairs) {
-        if (question.matchingSources.isNotEmpty()) question.matchingSources.map { it.id to it.text.ifBlank { it.description } }
-        else question.matchingPairs.map { it.leftId to it.leftText }
+        if (question.matchingSources.isNotEmpty()) {
+            question.matchingSources.map { Triple(it.id, it.text.ifBlank { it.description }, it.imageUrl) }
+        } else {
+            question.matchingPairs.map { Triple(it.leftId, it.leftText, "") }
+        }
     }
     val targets = remember(question.matchingTargets, question.matchingPairs) {
-        if (question.matchingTargets.isNotEmpty()) question.matchingTargets.map { it.id to it.text.ifBlank { it.description } }.distinct()
-        else question.matchingPairs.map { it.rightId to it.rightText }.distinct()
+        if (question.matchingTargets.isNotEmpty()) {
+            question.matchingTargets.map { Triple(it.id, it.text.ifBlank { it.description }, it.imageUrl) }.distinctBy { it.first }
+        } else {
+            question.matchingPairs.map { Triple(it.rightId, it.rightText, "") }.distinctBy { it.first }
+        }
     }
     var activeLeft by remember(question.id) { mutableStateOf<String?>(null) }
-    val targetTextById = remember(targets) { targets.toMap() }
+    val targetById = remember(targets) { targets.associateBy { it.first } }
     val usedTargetIds = remember(pairs) { pairs.values.toSet() }
 
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -703,11 +759,12 @@ private fun MatchingInput(
                     color = if (activeLeft == null) c.tertiary else c.accent
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    sources.forEach { (leftId, leftText) ->
+                    sources.forEachIndexed { idx, (leftId, leftText, leftImageUrl) ->
                         val isSelected = activeLeft == leftId
                         val matchedRightId = pairs[leftId]
-                        val matchedRightText = matchedRightId?.let { targetTextById[it] }
-                        val isConnected = matchedRightText != null
+                        val matchedTarget = matchedRightId?.let { targetById[it] }
+                        val matchedRightText = matchedTarget?.second
+                        val isConnected = matchedTarget != null
                         val bg by animateColorAsState(
                             targetValue = when {
                                 isSelected -> c.accent.copy(alpha = 0.14f)
@@ -738,16 +795,27 @@ private fun MatchingInput(
                             }
                             .padding(CdzSpacing.fieldInnerPadding)
 
-                        if (stackVertically || !isConnected) {
+                        if (stackVertically || !isConnected || leftImageUrl.isNotBlank()) {
                             Column(
                                 modifier = cardModifier,
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = leftText,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = if (isSelected) c.accent else c.text
-                                )
+                                if (leftImageUrl.isNotBlank()) {
+                                    RemoteSafeImageCard(
+                                        block = DigitalContentBlock.ImageBlock(
+                                            url = leftImageUrl,
+                                            caption = leftText,
+                                            altText = leftText.ifBlank { "Элемент ${idx + 1}" }
+                                        ),
+                                        imageLoader = imageLoader
+                                    )
+                                } else {
+                                    Text(
+                                        text = leftText.ifBlank { "Элемент ${idx + 1}" },
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = if (isSelected) c.accent else c.text
+                                    )
+                                }
                                 if (isConnected) {
                                     Text(
                                         text = "↓",
@@ -755,7 +823,7 @@ private fun MatchingInput(
                                         color = c.green
                                     )
                                     Text(
-                                        text = matchedRightText.orEmpty(),
+                                        text = matchedRightText.orEmpty().ifBlank { "Выбран вариант" },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = c.green
                                     )
@@ -794,7 +862,7 @@ private fun MatchingInput(
             Column(verticalArrangement = Arrangement.spacedBy(CdzSpacing.labelToField)) {
                 Caption("Варианты для сопоставления", color = c.secondary)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    targets.forEach { (rightId, rightText) ->
+                    targets.forEachIndexed { idx, (rightId, rightText, rightImageUrl) ->
                         val isUsed = rightId in usedTargetIds
                         val canAssign = activeLeft != null
                         val bg by animateColorAsState(
@@ -806,7 +874,7 @@ private fun MatchingInput(
                             animationSpec = tween(160),
                             label = "target_bg"
                         )
-                        Box(
+                        Column(
                             Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(CdzSpacing.cardRadius))
@@ -823,13 +891,25 @@ private fun MatchingInput(
                                         activeLeft = null
                                     } else Modifier
                                 )
-                                .padding(CdzSpacing.fieldInnerPadding)
+                                .padding(CdzSpacing.fieldInnerPadding),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(
-                                text = rightText,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (isUsed) c.tertiary else c.text
-                            )
+                            if (rightImageUrl.isNotBlank()) {
+                                RemoteSafeImageCard(
+                                    block = DigitalContentBlock.ImageBlock(
+                                        url = rightImageUrl,
+                                        caption = rightText,
+                                        altText = rightText.ifBlank { "Вариант ${idx + 1}" }
+                                    ),
+                                    imageLoader = imageLoader
+                                )
+                            } else {
+                                Text(
+                                    text = rightText.ifBlank { "Вариант ${idx + 1}" },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (isUsed) c.tertiary else c.text
+                                )
+                            }
                         }
                     }
                 }
@@ -933,6 +1013,61 @@ private fun OrderMultipleInput(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImageGroupInput(
+    question: DigitalQuestion,
+    answer: DigitalAnswer,
+    selected: Int,
+    select: (Int) -> Unit,
+    onChange: (DigitalAnswer) -> Unit
+) {
+    val c = LocalFlow.current
+    val groups = (answer as? DigitalAnswer.Groups)?.assignments.orEmpty()
+    val header = question.groupHeaders.getOrNull(selected) ?: question.groupHeaders.first()
+    val position = header.imagePosition ?: return
+    val current = groups[header.id].orEmpty()
+    val options = remember(question) { question.options.associateBy { it.id } }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            question.groupHeaders.forEachIndexed { index, item ->
+                AmoledPill(
+                    label = "${item.text} · ${groups[item.id].orEmpty().size}",
+                    containerColor = if (item == header) c.accent else SurfaceElevated,
+                    contentColor = if (item == header) c.onAccent else c.text
+                ) { select(index) }
+            }
+        }
+        Caption(if (position.maxSelections == 1) "Выберите один вариант" else "Можно выбрать несколько вариантов", color = c.secondary)
+        position.optionIds.forEach { id ->
+            val option = options[id] ?: return@forEach
+            val picked = id in current
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                    .background(if (picked) c.accent.copy(alpha = 0.15f) else SurfaceFlat)
+                    .toggleable(value = picked, role = Role.Checkbox) { checked ->
+                        val next = when {
+                            !checked -> current - id
+                            position.maxSelections == 1 -> setOf(id)
+                            else -> current + id
+                        }
+                        onChange(DigitalAnswer.Groups(if (next.isEmpty()) groups - header.id else groups + (header.id to next)))
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    Modifier.size(20.dp).border(1.dp, if (picked) c.accent else c.tertiary, RoundedCornerShape(6.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (picked) Text("✓", color = c.accent, style = MaterialTheme.typography.labelLarge)
+                }
+                Text(option.text, color = c.text, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }

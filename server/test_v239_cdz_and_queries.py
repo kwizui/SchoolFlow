@@ -1,4 +1,4 @@
-﻿"""Skull Flow / SchoolFlow backend tests: versioned ЦДЗ system prompt & sync DB query count."""
+"""Skull Flow / SchoolFlow backend tests: versioned ЦДЗ system prompt & sync DB query count."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from sf_backend.sync_service import SyncService
 
 class Release239BackendTests(unittest.TestCase):
     def test_server_version_is_281_alpha(self) -> None:
-        self.assertEqual(sf.SERVER_VERSION, "2.9.2-beta")
+        self.assertEqual(sf.SERVER_VERSION, "2.9.7-rc3")
 
     def test_cdz_prompt_is_versioned_and_strictly_separated_from_regular_chat(self) -> None:
         version, prompt = sf.get_cdz_system_prompt()

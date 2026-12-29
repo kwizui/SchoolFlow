@@ -180,7 +180,16 @@ data class DigitalQuestionOption(
     val textSpans: List<DigitalTextSpan> = emptyList(),
     val groupId: String = "",
     val isSource: Boolean = false,
-    val isGroupHeader: Boolean = false
+    val isGroupHeader: Boolean = false,
+    val imagePosition: DigitalImagePosition? = null
+)
+
+@Serializable
+data class DigitalImagePosition(
+    val xPercent: Float,
+    val yPercent: Float,
+    val optionIds: List<String>,
+    val maxSelections: Int
 )
 
 @Serializable
@@ -446,6 +455,12 @@ data class DigitalAssignment(
 
     val hasNativeQuestions: Boolean
         get() = questions.isNotEmpty()
+
+    val needsQuestionRefresh: Boolean
+        get() = questions.any {
+            it.type == DigitalQuestionType.UNSUPPORTED &&
+                MeshCdzParser.mapQuestionType(it.meshAnswerType) != DigitalQuestionType.UNSUPPORTED
+        }
 }
 
 @Serializable
@@ -639,16 +654,32 @@ data class DigitalAssignmentSession(
     val cachedClassification: app.schoolflow.digital.engine.CdzContentClassification? = null,
     val cachedClassificationFingerprint: String = ""
 ) {
+    // The diary may already be marked done while a second attempt is in progress.
+    // Only completion evidence for this attempt closes the runner.
+    fun isCurrentAttemptFinished(assignment: DigitalAssignment? = cachedAssignment): Boolean {
+        if (progress.localCompleted) return true
+        val id = meshAttemptId?.takeIf { it > 0L } ?: return false
+        return officialResult?.attemptId == id || assignment?.officialAttempt?.attemptId == id ||
+            assignment?.attemptHistory?.any {
+                it.attemptId == id && it.completedAt.isNotBlank()
+            } == true
+    }
+
+    fun canResumeMeshAttempt(assignment: DigitalAssignment): Boolean =
+        assignment.id == assignmentId && assignment.sourceKind == DigitalSourceKind.MESH_LIVE &&
+            (meshAttemptId ?: 0L) > 0L && !isCurrentAttemptFinished(assignment) &&
+            assignment.hasSupportedInteractiveQuestions
+
     /**
      * Distinguishes an active unfinished local passage session from completed, unstarted, or
      * auth-level МЭШ sessions so reopening jumps straight back in without re-showing mode picker.
      */
     fun hasUnfinishedSession(officialCompleted: Boolean = false): Boolean {
-        if (progress.localCompleted || officialCompleted) return false
-        if (officialResult?.completedAt != null) return false
+        if (isCurrentAttemptFinished()) return false
+        if ((meshAttemptId ?: 0L) > 0L) return true
+        if (officialCompleted || officialResult?.completedAt != null) return false
         return sessionActive ||
             progress.answeredCount > 0 ||
-            (meshAttemptId ?: 0L) > 0L ||
             matchingAiResultForCurrentAttempt() != null ||
             (delayedSubmitReadyAtEpochMs ?: 0L) > 0L
     }

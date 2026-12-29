@@ -159,7 +159,9 @@ fun CdzContentClassification.toAvailabilityState(): DigitalAvailabilityState = w
         if (questionCount > 0) DigitalAvailabilityState.CONFIRMED else DigitalAvailabilityState.EMPTY
     is CdzContentClassification.ViewOnly -> DigitalAvailabilityState.UNSUPPORTED
     is CdzContentClassification.Loading -> DigitalAvailabilityState.LOADING
-    is CdzContentClassification.Unsupported -> DigitalAvailabilityState.UNSUPPORTED
+    is CdzContentClassification.Unsupported ->
+        if (rawType in setOf("challenge_ref", "test_spec_ref")) DigitalAvailabilityState.UNVERIFIED
+        else DigitalAvailabilityState.UNSUPPORTED
     is CdzContentClassification.Error -> DigitalAvailabilityState.TRANSIENT_ERROR
 }
 
@@ -218,7 +220,7 @@ object CdzContentClassifier {
     /** Deterministic fingerprint of material metadata so cached classifications auto-invalidate on changes. */
     fun fingerprint(material: StudyMaterialEntity): String {
         val raw = listOf(
-            "cls-v2",
+            "cls-v5",
             material.externalId.trim(),
             material.materialType.trim(),
             material.url.trim(),
@@ -322,7 +324,11 @@ object CdzContentClassifier {
         val challengeId = json.strField("challenge_id")
             .takeIf { it.isNotBlank() && it.all(Char::isDigit) }
             ?: MeshCdzApiClient.challengeOf(sourceUrl).orEmpty()
-        val reportedCount = listOf("tasks_count", "task_count", "questions_count", "question_count", "amount_tasks")
+        val reportedCount = listOf(
+            "task_total_count", "tasks_count", "task_count",
+            "questions_count", "question_count", "amount_tasks",
+            "total_tasks", "total_questions"
+        )
             .firstNotNullOfOrNull { k -> (json[k] as? JsonPrimitive)?.intOrNull?.takeIf { it >= 0 } }
         val resolvedUrl = scan.candidateUrls.firstOrNull { MeshCdzApiClient.isFizikonUrl(it) }
             ?: sourceUrl.takeIf { MeshCdzApiClient.isFizikonUrl(it) }

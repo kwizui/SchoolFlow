@@ -66,7 +66,7 @@ internal fun ClassRatingScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(c.background)
             .navigationBarsPadding()
     ) {
         Row(
@@ -273,7 +273,7 @@ internal fun ClassRatingScreen(
                         onToggleHiddenSelf(wantHide)
                     },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.Black,
+                        checkedThumbColor = c.onAccent,
                         checkedTrackColor = c.green,
                         uncheckedThumbColor = JournalMuted,
                         uncheckedTrackColor = c.raised

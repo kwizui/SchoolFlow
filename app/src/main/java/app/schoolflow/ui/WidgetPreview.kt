@@ -147,9 +147,26 @@ internal fun WidgetCardPreview(
         liveAllowed = ReminderSystem.canScheduleExact(context)
         onPauseOrDispose { }
     }
-    val remote by produceState<RemoteViews?>(null, renderer, snapshot, style, size, liveAllowed) {
-        value = withContext(Dispatchers.Default) {
-            renderer.render(snapshot, style, size.width.toFloat(), size.height.toFloat(), preview = true, allowLive = liveAllowed)
+    val initialRemote = remember(renderer, snapshot, style, size, liveAllowed) {
+        if (app.schoolflow.widget.QuietQuartzWidgetRenderer.canRender(style)) {
+            runCatching {
+                renderer.render(snapshot, style, size.width.toFloat(), size.height.toFloat(), preview = true, allowLive = liveAllowed)
+            }.onFailure { err ->
+                android.util.Log.w("WidgetPreview", "Sync preview render failed for ${size.label}", err)
+            }.getOrNull()
+        } else null
+    }
+    val remote by produceState(initialRemote, renderer, snapshot, style, size, liveAllowed) {
+        if (initialRemote != null) {
+            value = initialRemote
+        } else {
+            value = withContext(Dispatchers.Default) {
+                runCatching {
+                    renderer.render(snapshot, style, size.width.toFloat(), size.height.toFloat(), preview = true, allowLive = liveAllowed)
+                }.onFailure { err ->
+                    android.util.Log.w("WidgetPreview", "Preview render failed for ${size.label}", err)
+                }.getOrNull()
+            }
         }
     }
     val previewPicture by produceState<Bitmap?>(null, context, imageUri, backdrop) {
@@ -183,6 +200,8 @@ internal fun WidgetCardPreview(
                         with(density) { size.height.dp.toPx().roundToInt() }
                     ))
                     host.tag = views
+                    host.requestLayout()
+                    host.invalidate()
                 }
                 host.getChildAt(0)?.apply {
                     pivotX = 0f
@@ -190,6 +209,10 @@ internal fun WidgetCardPreview(
                     scaleX = scale
                     scaleY = scale
                 }
+            },
+            onReset = { host ->
+                host.removeAllViews()
+                host.tag = null
             },
             onRelease = { host ->
                 host.removeAllViews()

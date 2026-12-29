@@ -38,9 +38,9 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 // Quiet Quartz: neutral 8% hairline border, elevated neutral surface, WCAG AA green text only (no green outline/wash).
-internal val CurrentLessonLine = amoledColors.line
-internal val CurrentLessonStatus = amoledColors.green
-internal val CurrentLessonTint = amoledColors.raised
+internal val CurrentLessonLine: Color @Composable get() = LocalFlow.current.line
+internal val CurrentLessonStatus: Color @Composable get() = LocalFlow.current.green
+internal val CurrentLessonTint: Color @Composable get() = LocalFlow.current.raised
 internal val CurrentLessonShape = RoundedCornerShape(14.dp)
 
 @Composable

@@ -14,6 +14,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.res.painterResource
 
 enum class Glyph {
@@ -25,6 +27,10 @@ enum class Glyph {
     SPARKLE, CAMERA, IMAGE, ARCHIVE, SEND, STOP, REFRESH, DOWNLOAD, PAUSE, CPU, KEY, USER, FILTER, SORT, LOCK, HAPTICS,
     USER_PLUS, MIC, VOLUME, HEADPHONES, PLAY, REPLY, CHECK_DOUBLE, MUTE, FLAG, ATTACH, PRIVACY, MORE_VERT, EMOJI,
     BRAND_CLAUDE, BRAND_OPENAI, BRAND_DEEPSEEK, BRAND_GEMINI, BRAND_AUTO
+}
+
+private val PAPERCLIP_PATH: Path by lazy(LazyThreadSafetyMode.NONE) {
+    PathParser().parsePathString("M16.5,6v11.5c0,2.21 -1.79,4 -4,4s-4,-1.79 -4,-4V5c0,-1.38 1.12,-2.5 2.5,-2.5s2.5,1.12 2.5,2.5v10.5c0,0.55 -0.45,1 -1,1s-1,-0.45 -1,-1V6H10v9.5c0,1.38 1.12,2.5 2.5,2.5s2.5,-1.12 2.5,-2.5V5c0,-2.21 -1.79,-4 -4,-4S7,2.79 7,5v12.5c0,3.04 2.46,5.5 5.5,5.5s5.5,-2.46 5.5,-5.5V6h-1.5z").toPath()
 }
 
 @Composable
@@ -455,19 +461,15 @@ fun FlowIcon(glyph: Glyph, tint: Color = LocalFlow.current.text, modifier: Modif
                 lines(6.0f to 5.0f, 18.4f to 5.0f, 15.8f to 9.4f, 18.4f to 13.8f, 6.0f to 13.8f)
             }
             Glyph.ATTACH -> {
-                val clip = Path().apply {
-                    moveTo(15.4f * sx, 7.8f * sy)
-                    lineTo(8.8f * sx, 14.4f * sy)
-                    cubicTo(7.4f * sx, 15.8f * sy, 7.4f * sx, 18.0f * sy, 8.8f * sx, 19.4f * sy)
-                    cubicTo(10.2f * sx, 20.8f * sy, 12.4f * sx, 20.8f * sy, 13.8f * sx, 19.4f * sy)
-                    lineTo(19.6f * sx, 13.6f * sy)
-                    cubicTo(21.4f * sx, 11.8f * sy, 21.4f * sx, 8.8f * sy, 19.6f * sx, 7.0f * sy)
-                    cubicTo(17.8f * sx, 5.2f * sy, 14.8f * sx, 5.2f * sy, 13.0f * sx, 7.0f * sy)
-                    lineTo(7.0f * sx, 13.0f * sy)
+                // Canonical (Material "attach_file") paperclip: symmetric, filled, optically centred
+                // in the 24x24 grid (source glyph spans x=6..18, so shift by -0.5 to centre on x=12).
+                withTransform({
+                    scale(sx, sy, pivot = Offset.Zero)
+                    translate(left = -0.5f, top = 0f)
+                }) {
+                    drawPath(PAPERCLIP_PATH, tint)
                 }
-                drawPath(clip, tint, style = stroke)
-            }
-            Glyph.PRIVACY -> {
+            }            Glyph.PRIVACY -> {
                 val sh = Path().apply {
                     moveTo(12.0f * sx, 3.8f * sy)
                     lineTo(19.0f * sx, 6.4f * sy)

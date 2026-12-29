@@ -1,4 +1,4 @@
-﻿package app.schoolflow
+package app.schoolflow
 
 import androidx.compose.ui.unit.dp
 import app.schoolflow.ui.FlowSpace
@@ -8,11 +8,11 @@ import org.junit.Test
 class Release194AlphaTest {
     @Test
     fun versionMetadataMatchesCurrentBuildAcrossBothEditions() {
-        assertEquals(95, BuildConfig.VERSION_CODE)
+        assertEquals(99, BuildConfig.VERSION_CODE)
         if (BuildConfig.IS_DEVELOPER_EDITION) {
-            assertEquals("2.9.2-beta-dev", BuildConfig.VERSION_NAME)
+            assertEquals("2.9.7-rc3-dev", BuildConfig.VERSION_NAME)
         } else {
-            assertEquals("2.9.2-beta", BuildConfig.VERSION_NAME)
+            assertEquals("2.9.7-rc3", BuildConfig.VERSION_NAME)
         }
     }
 

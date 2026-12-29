@@ -10,7 +10,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
@@ -33,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -85,7 +89,16 @@ internal fun WorkbookSubjectsScreen(
 
             if (state.offlineFallback) {
                 item("offline") {
-                    Caption("Показан сохранённый список предметов.", color = c.amber, modifier = Modifier.padding(horizontal = 2.dp))
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Caption("Показан сохранённый список предметов.", Modifier.weight(1f), color = c.amber)
+                        TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                            Text("Повторить", color = c.accent)
+                        }
+                    }
                 }
             }
 
@@ -182,42 +195,19 @@ internal fun WorkbookSubjectWorksScreen(
     Column(Modifier.fillMaxSize().background(JournalBackground).navigationBarsPadding()) {
         JournalTopBar(state.subjectName.ifBlank { "Электронная тетрадь" }, back)
 
-        if (state.periods.size > 1) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = FlowSpace.gutter, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                state.periods.forEach { p ->
-                    val selected = p.id == state.selectedPeriodId
-                    Box(
-                        Modifier
-                            .clip(FlowShape.control)
-                            .background(if (selected) c.accent.copy(alpha = 0.18f) else c.surface)
-                            .border(1.dp, if (selected) c.accent else c.fieldOutline, FlowShape.control)
-                            .springClickable(pressedScale = 0.95f, role = Role.Tab) {
-                                haptics.select()
-                                onSelectPeriod(p.id)
-                            }
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
-                    ) {
-                        Text(
-                            p.name,
-                            color = if (selected) c.accent else JournalMuted,
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
-
         FlowPage(topPadding = 6.dp, itemSpacing = 10.dp) {
             if (state.offlineFallback) {
                 item("offline") {
-                    Caption("Показаны сохранённые работы.", color = c.amber, modifier = Modifier.padding(horizontal = 2.dp))
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Caption("Показаны сохранённые работы.", Modifier.weight(1f), color = c.amber)
+                        TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                            Text("Повторить", color = c.accent)
+                        }
+                    }
                 }
             }
 
@@ -459,7 +449,7 @@ internal fun WorkbookWorkViewerScreen(
     var activeZoom by remember { mutableFloatStateOf(1f) }
     var fileError by remember { mutableStateOf<String?>(null) }
 
-    Column(Modifier.fillMaxSize().background(Color.Black).navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(c.background).navigationBarsPadding()) {
         JournalTopBar(detail?.workType?.displayTitle ?: state.workType.displayTitle, back)
 
         when {
@@ -469,9 +459,15 @@ internal fun WorkbookWorkViewerScreen(
                 }
             }
             detail == null -> {
+                val isEmpty = state.phase == WorkbookLoadPhase.EMPTY
                 Box(Modifier.fillMaxSize().padding(FlowSpace.gutter), contentAlignment = Alignment.Center) {
                     MeshCard {
-                        Text(state.errorMessage ?: "Не удалось открыть работу.", color = JournalText, style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            if (isEmpty) "Работа не найдена в МЭШ. Если она уже должна быть там, повторите загрузку."
+                            else state.errorMessage ?: "Не удалось открыть работу.",
+                            color = JournalText,
+                            style = MaterialTheme.typography.bodyLarge
+                        )
                         TextButton(onClick = onRetry, contentPadding = PaddingValues(0.dp)) {
                             Text("Повторить", color = c.accent)
                         }
@@ -525,6 +521,19 @@ internal fun WorkbookWorkViewerScreen(
                         ) {
                             Caption("Комментарий учителя", color = JournalMuted)
                             Text(detail.teacherComment, color = JournalText, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+
+                if (state.stale) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = FlowSpace.gutter),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Caption("Показаны сохранённые данные: МЭШ сейчас недоступен", Modifier.weight(1f), color = c.amber)
+                        TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                            Text("Повторить", color = c.accent)
                         }
                     }
                 }
@@ -642,7 +651,10 @@ private fun ZoomableRemoteWorkbookPage(
             if (decoded != null) {
                 bitmap = decoded
             } else {
-                errorMsg = "Не удалось отобразить страницу."
+                // A file that cannot be decoded is corrupt: delete it so "Повторить" downloads it again
+                // instead of showing the same broken file forever.
+                withContext(Dispatchers.IO) { runCatching { local.delete() } }
+                errorMsg = "Страница повреждена. Нажмите «Повторить»."
             }
         }.onFailure { err ->
             errorMsg = err.message ?: "Не удалось загрузить страницу."
@@ -653,7 +665,7 @@ private fun ZoomableRemoteWorkbookPage(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(c.background)
             .pointerInput(file.fileUuid) {
                 detectTapGestures(
                     onDoubleTap = {
@@ -667,20 +679,34 @@ private fun ZoomableRemoteWorkbookPage(
                 )
             }
             .pointerInput(file.fileUuid) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    val nextScale = (scale * zoom).coerceIn(1f, 4f)
-                    if (nextScale <= 1.01f) {
-                        scale = 1f
-                        offset = Offset.Zero
-                    } else {
-                        val maxX = (size.width * (nextScale - 1f)) / 2f
-                        val maxY = (size.height * (nextScale - 1f)) / 2f
-                        scale = nextScale
-                        offset = Offset(
-                            x = (offset.x + pan.x).coerceIn(-maxX, maxX),
-                            y = (offset.y + pan.y).coerceIn(-maxY, maxY)
-                        )
-                    }
+                // Own transform detector: single-finger swipes at 1x zoom are NOT consumed,
+                // so the parent HorizontalPager can flip pages (right -> next, left -> previous).
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val multiTouch = event.changes.count { it.pressed } > 1
+                        if (multiTouch || scale > 1.01f) {
+                            val zoom = event.calculateZoom()
+                            val pan = event.calculatePan()
+                            val nextScale = (scale * zoom).coerceIn(1f, 4f)
+                            if (nextScale <= 1.01f) {
+                                scale = 1f
+                                offset = Offset.Zero
+                            } else {
+                                val maxX = (size.width * (nextScale - 1f)) / 2f
+                                val maxY = (size.height * (nextScale - 1f)) / 2f
+                                scale = nextScale
+                                offset = Offset(
+                                    x = (offset.x + pan.x).coerceIn(-maxX, maxX),
+                                    y = (offset.y + pan.y).coerceIn(-maxY, maxY)
+                                )
+                            }
+                            if (multiTouch || scale > 1.01f) {
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
                 }
             },
         contentAlignment = Alignment.Center

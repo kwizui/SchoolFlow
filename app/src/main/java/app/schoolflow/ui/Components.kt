@@ -345,7 +345,7 @@ fun FlowSheet(title: String, close: () -> Unit, subtitle: String? = null,
     }
     ModalBottomSheet(
         onDismissRequest = { if (!sheet.isVisible) onClose() }, sheetState = sheet, containerColor = colors.raised,
-        contentColor = colors.text, tonalElevation = 0.dp, scrimColor = Color.Black.copy(alpha = .65f),
+        contentColor = colors.text, tonalElevation = 0.dp, scrimColor = Color.Black.copy(alpha = if (colors.isLight) .32f else .65f),
         shape = shape, sheetMaxWidth = 640.dp, dragHandle = null,
         contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Top) }
     ) {

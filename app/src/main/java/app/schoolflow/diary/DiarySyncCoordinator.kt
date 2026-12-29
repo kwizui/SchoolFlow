@@ -519,7 +519,7 @@ class DiarySyncCoordinator @Inject constructor(
                 if (!account.active || account.ownerKey != owner || account.providerId != DiaryProviderId.MESH.wireId) {
                     return@withLock false
                 }
-                if (!oauthManager.sessionManager.canIssueAutoRequest("school.mos.ru")) {
+                if (!oauthManager.sessionManager.canIssueAutoRequest("school.mos.ru", account.id)) {
                     app.schoolflow.diary.session.SessionDiagnostics.record(
                         category = app.schoolflow.diary.session.SessionDiagnosticCategory.RATE_LIMIT,
                         code = "SCHEDULE_SYNC_DEFERRED",
@@ -644,14 +644,26 @@ class DiarySyncCoordinator @Inject constructor(
                 val teacher = meshTeacherSelection(model)
                 val topic = (detail.topic as? LessonTopicResult.Loaded)?.topic
                 repository.editFromDiary { data ->
-                    data.copy(lessons = data.lessons.map {
+                    val nextTeacher = if (lesson.teacher.isBlank() || teacher.hasReplacement) teacher.name.ifBlank { lesson.teacher } else lesson.teacher
+                    val nextLessons = data.lessons.map {
                         if (it.id != lessonId) it else it.copy(
                             notes = topic ?: it.notes,
-                            teacher = if (it.teacher.isBlank() || teacher.hasReplacement) teacher.name.ifBlank { it.teacher } else it.teacher,
+                            teacher = nextTeacher,
                             replaced = it.replaced || teacher.hasReplacement,
                             diaryTeacherRef = teacher.reference(model.teacherField("group_id").ifBlank { null }) ?: it.diaryTeacherRef
                         )
-                    })
+                    }
+                    // Backfill previously saved grades linked to this lesson only when they lack a teacher name.
+                    val cleanTeacher = nextTeacher.trim().take(160).takeIf { it.isNotBlank() && it.any(Char::isLetter) }
+                    val nextGrades = if (cleanTeacher == null) data.grades else data.grades.map { g ->
+                        val missing = g.teacherName.isNullOrBlank() ||
+                            g.teacherName.equals("Преподаватель не указан", ignoreCase = true) ||
+                            g.teacherName.equals(app.schoolflow.domain.UNKNOWN_GRADE_TEACHER_LABEL, ignoreCase = true)
+                        if (g.lessonId == lessonId && g.subjectId == lesson.subjectId && missing) {
+                            g.copy(teacherName = cleanTeacher)
+                        } else g
+                    }
+                    data.copy(lessons = nextLessons, grades = nextGrades)
                 }
                 val responseSubjectId = model.meshSubjectId()
                 if (subject != null && subjectExternalId != null && lesson.startMinute != null && lesson.endMinute != null &&
@@ -687,11 +699,12 @@ class DiarySyncCoordinator @Inject constructor(
                 }
                 if ((providerId == DiaryProviderId.MESH || providerId == DiaryProviderId.MY_SCHOOL) &&
                     oauthManager.sessionManager.requestCoordinator.isBackoffActive(
-                        if (providerId == DiaryProviderId.MESH) "school.mos.ru" else "authedu.mosreg.ru"
+                        if (providerId == DiaryProviderId.MESH) "school.mos.ru" else "authedu.mosreg.ru",
+                        accountId = accountId
                     )
                 ) {
                     val host = if (providerId == DiaryProviderId.MESH) "school.mos.ru" else "authedu.mosreg.ru"
-                    val waitSec = oauthManager.sessionManager.requestCoordinator.remainingBackoffSeconds(host).coerceAtLeast(30)
+                    val waitSec = oauthManager.sessionManager.requestCoordinator.remainingBackoffSeconds(host, accountId = accountId).coerceAtLeast(1)
                     val msg = "МЭШ временно ограничил запросы. Автоматическое обновление приостановлено ($waitSec с)."
                     return@withLock DiarySyncOutcome(
                         accountId = accountId,
@@ -922,7 +935,8 @@ class DiarySyncCoordinator @Inject constructor(
                         }
                     }
                     if (acc.autoSyncEnabled && oauthManager.sessionManager.canIssueAutoRequest(
-                            if (pid == DiaryProviderId.MESH) "school.mos.ru" else "authedu.mosreg.ru"
+                            if (pid == DiaryProviderId.MESH) "school.mos.ru" else "authedu.mosreg.ru",
+                            accountId = acc.id
                         )
                     ) {
                         outcomes += syncAccount(acc.id, notifyNew = notifyNew)

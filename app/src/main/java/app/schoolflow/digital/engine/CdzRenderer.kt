@@ -27,7 +27,7 @@ import app.schoolflow.digital.DigitalQuestionRenderer
 import app.schoolflow.ui.Caption
 import app.schoolflow.ui.LocalFlow
 
-private val CdzSurface = Color(0xFF101012)
+private val CdzSurface: Color @Composable get() = LocalFlow.current.raised
 
 data class CdzRenderContext(
     val question: CdzQuestion,

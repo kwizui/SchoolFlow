@@ -519,19 +519,23 @@ fun SchoolData.computePerformanceDynamics(
     )
 }
 
+const val UNKNOWN_GRADE_TEACHER_LABEL = "Учитель не указан"
+
 /**
  * Resolves the reliable teacher name for a single grade without ever guessing a random subject teacher.
  * Priority:
  * 1. Direct teacher name attached to the grade object itself.
  * 2. Teacher of the grade's linked lesson (on dated override / current day / editable local schedule).
  * 3. Unique teacher across confirmed lessons of the same subject on the grade's exact date (no conflict).
- * Returns null if the teacher cannot be reliably determined (UI hides the row completely).
+ * Returns null if the teacher cannot be reliably determined (UI renders [UNKNOWN_GRADE_TEACHER_LABEL]).
  */
 fun resolveGradeTeacher(data: SchoolData, grade: GradeEntity, readOnly: Boolean): String? {
     fun clean(raw: String?): String? {
         val trimmed = raw?.trim().orEmpty()
         if (trimmed.isBlank()) return null
-        if (trimmed.equals("Преподаватель не указан", ignoreCase = true)) return null
+        if (trimmed.equals("Преподаватель не указан", ignoreCase = true) ||
+            trimmed.equals(UNKNOWN_GRADE_TEACHER_LABEL, ignoreCase = true)
+        ) return null
         if (!trimmed.any(Char::isLetter)) return null
         return trimmed
     }
@@ -556,4 +560,28 @@ fun resolveGradeTeacher(data: SchoolData, grade: GradeEntity, readOnly: Boolean)
     val confirmedOnDate = dayLessons.filter { it.lesson.overrideId != null || !readOnly || date == today }
     val distinctTeachers = confirmedOnDate.mapNotNull { clean(it.lesson.teacher) }.distinct()
     return distinctTeachers.singleOrNull()
+}
+
+/** UI label for every grade card: verified teacher name, or [UNKNOWN_GRADE_TEACHER_LABEL] when unavailable. */
+fun gradeTeacherLabel(data: SchoolData, grade: GradeEntity, readOnly: Boolean): String =
+    resolveGradeTeacher(data, grade, readOnly) ?: UNKNOWN_GRADE_TEACHER_LABEL
+
+/**
+ * Safely fills missing `teacherName` on previously saved grades using already-verified lesson data
+ * (never overwrites an existing valid author name and never guesses across conflicting teachers).
+ */
+internal fun backfillMissingGradeTeachers(data: SchoolData, readOnly: Boolean = true): Pair<SchoolData, Int> {
+    var updated = 0
+    val nextGrades = data.grades.map { g ->
+        val existing = g.teacherName?.trim().orEmpty()
+        val isMissing = existing.isBlank() ||
+            existing.equals("Преподаватель не указан", ignoreCase = true) ||
+            existing.equals(UNKNOWN_GRADE_TEACHER_LABEL, ignoreCase = true)
+        if (!isMissing) return@map g
+        val resolved = resolveGradeTeacher(data, g.copy(teacherName = null), readOnly)?.take(160)
+            ?: return@map g
+        updated++
+        g.copy(teacherName = resolved)
+    }
+    return if (updated == 0) data to 0 else data.copy(grades = nextGrades) to updated
 }

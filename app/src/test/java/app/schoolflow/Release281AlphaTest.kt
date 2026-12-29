@@ -1,4 +1,4 @@
-﻿package app.schoolflow
+package app.schoolflow
 
 import app.schoolflow.data.AttendanceRecordEntity
 import app.schoolflow.diary.AttendanceStatus
@@ -21,9 +21,9 @@ class Release281AlphaTest {
 
     @Test
     fun versionIs281AlphaBuild92() {
-        val expected = if (BuildConfig.IS_DEVELOPER_EDITION) "2.9.2-beta-dev" else "2.9.2-beta"
+        val expected = if (BuildConfig.IS_DEVELOPER_EDITION) "2.9.7-rc3-dev" else "2.9.7-rc3"
         assertEquals(expected, BuildConfig.VERSION_NAME)
-        assertEquals(95, BuildConfig.VERSION_CODE)
+        assertEquals(99, BuildConfig.VERSION_CODE)
     }
 
     @Test

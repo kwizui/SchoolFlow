@@ -58,14 +58,15 @@ import app.schoolflow.ui.*
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 
-private val PanelBlack = Color(0xFF000000)
-private val RowSurface = Color(0xFF101012)
-private val ElevatedSurface = Color(0xFF17171A)
-private val Hairline = Color(0xFF1C1C20)
+private val PanelBlack: Color @Composable get() = LocalFlow.current.background
+private val RowSurface: Color @Composable get() = LocalFlow.current.surface
+private val ElevatedSurface: Color @Composable get() = LocalFlow.current.raised
+private val Hairline: Color @Composable get() = LocalFlow.current.line
 
 @Composable
 fun DigitalAssignmentScreen(
     vm: DigitalAssignmentViewModel,
+    onMeshLogin: () -> Unit,
     back: () -> Unit
 ) {
     val state by vm.uiState.collectAsStateWithLifecycle()
@@ -86,7 +87,11 @@ fun DigitalAssignmentScreen(
         val current = state
         val snapshot = current.unifiedSnapshot
         val hasActiveTimer = (current.session?.delayedSubmitReadyAtEpochMs ?: 0L) > System.currentTimeMillis()
-        if (current.aiRunState.isRunning || hasActiveTimer || (snapshot?.effectiveFilledCount ?: 0) > 0) {
+        if (current.assignment?.sourceKind == DigitalSourceKind.MESH_LIVE &&
+            current.session?.isCurrentAttemptFinished(current.assignment) == true
+        ) {
+            back()
+        } else if (current.aiRunState.isRunning || hasActiveTimer || (snapshot?.effectiveFilledCount ?: 0) > 0) {
             showConfirmClose = true
         } else {
             vm.closeAndCancel()
@@ -132,6 +137,16 @@ fun DigitalAssignmentScreen(
             state.assignment != null -> {
                 val assignment = state.assignment!!
                 val session = state.session
+                if (state.needsMeshLogin && state.phase != DigitalScreenPhase.ATTEMPT_CHOICE) {
+                    AmoledPill(
+                        label = "Войти в МЭШ",
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                        containerColor = c.accent,
+                        contentColor = c.onAccent,
+                        enabled = !state.serverBusy,
+                        onClick = onMeshLogin
+                    )
+                }
                 Crossfade(
                     targetState = state.phase,
                     animationSpec = tween(220),
@@ -153,6 +168,7 @@ fun DigitalAssignmentScreen(
                                 onSwitchMode = { showModeSwitcher = true },
                                 onStartOrResume = vm::startOrResumeLiveAttempt,
                                 onRetry = vm::retryLiveMetadata,
+                                onMeshLogin = onMeshLogin,
                                 onLoadHistory = vm::loadAttemptHistory,
                                 onOpenOfficialResult = vm::openOfficialAttemptResult,
                                 onOpenRunner = { vm.setPhase(DigitalScreenPhase.RUNNER) },
@@ -256,7 +272,7 @@ fun DigitalAssignmentScreen(
         val total = snapshot?.totalQuestions ?: closeAssignment?.questions?.size ?: 0
         val canFinishAttempt = filled > 0 && closeAssignment != null && (
             closeAssignment.sourceKind != DigitalSourceKind.MESH_LIVE ||
-                ((state.session?.meshAttemptId ?: closeAssignment.attemptId ?: 0L) > 0L)
+                state.session?.canResumeMeshAttempt(closeAssignment) == true
             )
         AlertDialog(
             onDismissRequest = { showConfirmClose = false },
@@ -553,6 +569,7 @@ private fun MeshAttemptChoiceScreen(
     onSwitchMode: () -> Unit,
     onStartOrResume: () -> Unit,
     onRetry: () -> Unit,
+    onMeshLogin: () -> Unit,
     onLoadHistory: () -> Unit,
     onOpenOfficialResult: (Long) -> Unit,
     onOpenRunner: () -> Unit,
@@ -563,25 +580,24 @@ private fun MeshAttemptChoiceScreen(
 ) {
     val c = LocalFlow.current
     var showHistory by rememberSaveable { mutableStateOf(false) }
-    val hasActive = (session?.meshAttemptId ?: 0L) > 0L && assignment.hasSupportedInteractiveQuestions
+    val hasActive = session?.canResumeMeshAttempt(assignment) == true
+    val finished = session?.isCurrentAttemptFinished(assignment) == true
     val isLoading = busy || loadState == DigitalMaterialLoadState.LOADING
     val isBlockedEmptyOrUnsupported = loadState == DigitalMaterialLoadState.EMPTY_MATERIALS ||
         loadState == DigitalMaterialLoadState.UNSUPPORTED_FORMAT ||
         assignment.declaredQuestionCount == 0 ||
-        (assignment.questions.isNotEmpty() && !assignment.hasSupportedInteractiveQuestions)
+        (assignment.questions.isNotEmpty() && !assignment.hasSupportedInteractiveQuestions && !assignment.needsQuestionRefresh)
     val hasLoadError = loadState == DigitalMaterialLoadState.NETWORK_ERROR ||
-        loadState == DigitalMaterialLoadState.AUTH_ERROR ||
         loadState == DigitalMaterialLoadState.PARSE_ERROR ||
         loadState == DigitalMaterialLoadState.SERVICE_UNAVAILABLE
-    val canSwitchModes = hasActive || (!isLoading && !hasLoadError && !isBlockedEmptyOrUnsupported && assignment.hasSupportedInteractiveQuestions)
 
     Column(Modifier.fillMaxSize().background(PanelBlack)) {
         MinimalDigitalTopBar(
             activeMode = activeMode,
             counter = "МЭШ ЦДЗ",
             onSwitchMode = onSwitchMode,
-            showModeButton = canSwitchModes,
-            onMinimize = onMinimize,
+            showModeButton = hasActive,
+            onMinimize = onMinimize.takeUnless { finished },
             onClose = back
         )
         Column(
@@ -633,17 +649,23 @@ private fun MeshAttemptChoiceScreen(
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when {
-                    assignment.requiresEomAuth -> {
+                    isLoading -> Unit
+                    loadState == DigitalMaterialLoadState.AUTH_ERROR -> {
                         AmoledPill(
-                            label = "Повторить авторизацию",
+                            label = "Войти в МЭШ",
                             modifier = Modifier.fillMaxWidth(),
                             containerColor = c.accent,
                             contentColor = c.onAccent,
-                            enabled = !busy,
+                            onClick = onMeshLogin
+                        )
+                        AmoledPill(
+                            label = "Повторить подключение",
+                            modifier = Modifier.fillMaxWidth(),
+                            containerColor = RowSurface,
+                            contentColor = c.text,
                             onClick = onRetry
                         )
                     }
-                    isLoading -> Unit
                     hasLoadError -> {
                         Column(
                             Modifier
@@ -656,12 +678,11 @@ private fun MeshAttemptChoiceScreen(
                             Text(
                                 when (loadState) {
                                     DigitalMaterialLoadState.NETWORK_ERROR -> "Ошибка сети"
-                                    DigitalMaterialLoadState.AUTH_ERROR -> "Требуется авторизация"
                                     DigitalMaterialLoadState.PARSE_ERROR -> "Не удалось разобрать ответ МЭШ"
                                     else -> "Сервис временно недоступен"
                                 },
                                 style = MaterialTheme.typography.titleSmall,
-                                color = if (loadState == DigitalMaterialLoadState.AUTH_ERROR) c.red else c.amber
+                                color = c.amber
                             )
                             Caption(
                                 loadMessage.ifBlank { "Не удалось получить данные задания. Повторите попытку." },
@@ -702,10 +723,14 @@ private fun MeshAttemptChoiceScreen(
                             )
                         }
                     }
+                    finished && assignment.allowedTries > 0 && assignment.attemptCount >= assignment.allowedTries -> {
+                        Caption("Все попытки использованы.", color = c.secondary)
+                    }
                     else -> {
                         AmoledPill(
                             label = when {
                                 hasActive -> "Продолжить попытку"
+                                finished -> "Начать новую попытку"
                                 assignment.attemptCount > 0 -> "Начать / продолжить"
                                 else -> "Начать попытку"
                             },
@@ -789,8 +814,8 @@ private fun MeshAttemptChoiceScreen(
                 }
             }
 
-            if (assignment.requiresEomAuth && DigitalAssignmentValidator.isSafeHttpsUrl(assignment.officialUrl)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (loadState == DigitalMaterialLoadState.AUTH_ERROR && DigitalAssignmentValidator.isSafeHttpsUrl(assignment.officialUrl)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (DigitalEducationFlags.IN_APP_WEBVIEW_ENABLED && DigitalAssignmentValidator.isAllowedEducationalUrl(assignment.officialUrl)) {
                         AmoledPill("Встроенное окно", containerColor = RowSurface, contentColor = c.secondary) {
                             onOpenEmbeddedWeb(assignment.officialUrl)
@@ -1283,7 +1308,7 @@ fun DigitalAiAssistantScreen(
                                         when {
                                             isDone -> c.green.copy(alpha = 0.18f)
                                             isCurrent -> c.accent.copy(alpha = 0.18f)
-                                            else -> Color(0xFF141416)
+                                            else -> c.raised
                                         }
                                     ),
                                 contentAlignment = Alignment.Center
@@ -1322,7 +1347,7 @@ fun DigitalAiAssistantScreen(
                                     letterSpacing = 1.5.sp,
                                     fontFeatureSettings = "tnum"
                                 ),
-                                color = Color.White
+                                color = c.text
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 AmoledPill(

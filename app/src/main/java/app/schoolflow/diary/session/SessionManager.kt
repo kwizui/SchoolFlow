@@ -23,7 +23,10 @@ class SessionManager(
     private val _legacyState = MutableStateFlow<DiarySessionState>(DiarySessionState.Initializing)
     val legacyState: StateFlow<DiarySessionState> = _legacyState.asStateFlow()
 
-    @Volatile
+    // A refresh is a temporary UI state, never a valid target for cancelling a sign-in.
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+    private var preRefreshSnapshot: SessionState? = null
     private var preAuthSnapshot: SessionState? = null
 
     val refreshCoordinator: TokenRefreshCoordinator = TokenRefreshCoordinator(
@@ -34,8 +37,15 @@ class SessionManager(
                 dispatch(SessionEvent.RefreshStarted(providerId, accountId, displayName), accountId)
             }
 
+            override fun onRefreshFinished(accountId: String) = finishRefresh(accountId)
+
             override fun onAuthenticated(providerId: DiaryProviderId, accountId: String, displayName: String, resetLoopGuard: Boolean) {
-                dispatch(SessionEvent.Authenticated(providerId, accountId, displayName, clockMs()), accountId)
+                synchronized(this@SessionManager) {
+                    // A background read/renewal is not completion of an interactive sign-in.
+                    if (_state.value !is SessionState.Authenticating) {
+                        dispatch(SessionEvent.Authenticated(providerId, accountId, displayName, clockMs()), accountId)
+                    }
+                }
             }
 
             override fun onError(
@@ -51,17 +61,35 @@ class SessionManager(
         clockMs = clockMs
     )
 
+    @Synchronized
+    private fun finishRefresh(accountId: String) {
+        val active = _state.value as? SessionState.Refreshing ?: return
+        if (active.accountId == accountId) {
+            preRefreshSnapshot?.let { publish(it, accountId) }
+        }
+    }
+
+    @Synchronized
     fun dispatch(event: SessionEvent, accountId: String? = null): SessionState {
         val before = _state.value
         if (event is SessionEvent.AuthStarted && before !is SessionState.Authenticating) {
-            preAuthSnapshot = before
+            preAuthSnapshot = preRefreshSnapshot ?: before
         }
         val next = SessionStateMachine.reduce(before, event)
         if (event is SessionEvent.AuthCancelledOrFailed || event is SessionEvent.Authenticated || event is SessionEvent.SignedOut) {
             preAuthSnapshot = null
         }
+        publish(next, accountId)
+        return next
+    }
+
+    private fun publish(next: SessionState, accountId: String?) {
+        val before = _state.value
         if (next != before) {
+            if (next !is SessionState.Refreshing) preRefreshSnapshot = null
+            else if (before !is SessionState.Refreshing) preRefreshSnapshot = before
             _state.value = next
+            _refreshing.value = next is SessionState.Refreshing
             _legacyState.value = SessionStateMachine.toLegacyDiarySessionState(next)
             SessionDiagnostics.record(
                 category = SessionDiagnosticCategory.STATE_CHANGE,
@@ -70,20 +98,26 @@ class SessionManager(
                 emitToLogcat = false
             )
         }
-        return next
     }
 
+    @Synchronized
     fun restorePreAuthSnapshot(): SessionState =
         dispatch(SessionEvent.AuthCancelledOrFailed(preAuthSnapshot))
 
-    fun canIssueAutoRequest(hostOrUrl: String = "school.mos.ru"): Boolean {
+    fun canIssueAutoRequest(hostOrUrl: String = "school.mos.ru", accountId: String? = null): Boolean {
         val cur = _state.value
         if (cur is SessionState.Unauthenticated ||
             cur is SessionState.SessionExpired ||
             cur is SessionState.SessionRevoked ||
             cur is SessionState.ReauthenticationRequired
         ) return false
-        return !requestCoordinator.isBackoffActive(hostOrUrl, clockMs())
+        val scope = accountId ?: when (cur) {
+            is SessionState.AccountRestricted -> cur.accountId
+            is SessionState.Authenticated -> cur.accountId
+            is SessionState.Refreshing -> cur.accountId
+            else -> null
+        }
+        return !requestCoordinator.isBackoffActive(hostOrUrl, clockMs(), scope)
     }
 
     suspend fun acquireValidTokens(

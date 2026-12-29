@@ -239,6 +239,7 @@ object CdzStateMachine {
         is CdzError.Network -> CdzState.NetworkError(assignmentId, epoch, error.userMessage)
         is CdzError.ServiceUnavailable -> CdzState.NetworkError(assignmentId, epoch, error.userMessage)
         is CdzError.SessionExpired -> CdzState.SessionExpired(assignmentId, epoch, error.userMessage)
+        is CdzError.ServerLocked -> CdzState.UnsupportedFormat(assignmentId, epoch, error.userMessage)
         is CdzError.InvalidLaunchLink -> CdzState.UnsupportedFormat(assignmentId, epoch, error.userMessage)
         is CdzError.Parsing -> CdzState.ParsingError(assignmentId, epoch, error.userMessage)
         is CdzError.EmptyAssignment -> CdzState.EmptyAssignment(assignmentId, epoch, error.userMessage)

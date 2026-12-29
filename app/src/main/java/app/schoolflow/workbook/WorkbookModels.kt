@@ -152,6 +152,8 @@ data class WorkbookLessonUiState(
     val loading: Boolean = false,
     val canAttach: Boolean = false,
     val workDetail: WorkbookWorkDetail? = null,
+    val loadPhase: WorkbookLoadPhase = WorkbookLoadPhase.LOADING,
+    val loadError: String? = null,
     val draft: WorkbookDraft? = null,
     val uploadPhase: WorkbookUploadPhase = WorkbookUploadPhase.IDLE,
     val uploadProgressCurrent: Int = 0,
@@ -162,6 +164,8 @@ data class WorkbookLessonUiState(
 
 @Serializable
 internal data class WorkbookCacheStore(
+    /** Bumped when persisted semantics change; older stores are sanitized on load (see WorkbookCacheSanitizer). */
+    val schemaVersion: Int = 1,
     val latestByAccount: Map<String, List<WorkbookWorkSummary>> = emptyMap(),
     val detailsByKey: Map<String, WorkbookWorkDetail> = emptyMap(),
     val markToLessonKey: Map<String, String> = emptyMap(),
@@ -213,6 +217,9 @@ data class WorkbookWorkViewerUiState(
     val lessonScheduleItemId: Long = 0L,
     val workType: WorkbookWorkType = WorkbookWorkType.INDEPENDENT_WORK,
     val loading: Boolean = false,
+    val phase: WorkbookLoadPhase = WorkbookLoadPhase.LOADING,
+    /** True when [detail] is a previously saved copy because the server could not be reached. */
+    val stale: Boolean = false,
     val detail: WorkbookWorkDetail? = null,
     val errorKind: WorkbookErrorKind = WorkbookErrorKind.NONE,
     val errorMessage: String? = null

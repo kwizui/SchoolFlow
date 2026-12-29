@@ -124,10 +124,11 @@ internal fun MeshHomeworkAttachmentRow(row: StudyMaterialEntity, load: suspend (
         if (isImage && file != null) {
             MeshAttachmentImage(file.file.absolutePath, 192, Modifier.size(72.dp).journalClick { preview = true }, ContentScale.Crop)
             if (preview) Dialog(onDismissRequest = { preview = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-                Column(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding()) {
+                val c = LocalFlow.current
+                Column(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         ActionIcon(Glyph.BACK, "Закрыть изображение") { preview = false }
-                        Text(row.title, color = Color.White, style = MaterialTheme.typography.titleSmall)
+                        Text(row.title, color = c.text, style = MaterialTheme.typography.titleSmall)
                     }
                     MeshAttachmentImage(file.file.absolutePath, 1600, Modifier.weight(1f).fillMaxWidth(), ContentScale.Fit)
                 }

@@ -219,12 +219,10 @@ internal fun SchoolRoot(
                 val nav = rememberNavController()
                 val entry by nav.currentBackStackEntryAsState()
                 val route = entry?.destination?.route
+                var showExpiredReAuthMesh by rememberSaveable(owner) { mutableStateOf(false) }
+                var pendingCdzLogin by rememberSaveable(owner) { mutableStateOf<String?>(null) }
                 val selected = Tab.entries.firstOrNull { it.path == route }
-                val journalTheme = selected == Tab.GRADES || route == "final-grades" || route == "class-rating" || route?.startsWith("subject-grades/") == true || route?.startsWith("grade/") == true
-                val meshTheme = meshReadOnly && (selected == Tab.SCHEDULE || route?.startsWith("lesson/") == true)
-                val academicTheme = journalTheme || meshTheme
-                val barColors = if (academicTheme) amoledColors else c
-                ApplySystemBars(barColors, dark = !barColors.isLight)
+                ApplySystemBars(c, dark = !c.isLight)
                 val events = remember { SnackbarHostState() }
                 val scope = rememberCoroutineScope()
                 var homeworkForm by rememberSaveable(stateSaver = homeworkFormSaver) { mutableStateOf<HomeworkRequest?>(null) }
@@ -362,7 +360,7 @@ internal fun SchoolRoot(
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .background(barColors.background)
+                            .background(c.background)
                             .clipToBounds()
                             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                     ) {
@@ -389,7 +387,7 @@ internal fun SchoolRoot(
                         ) {
                             composable(Tab.SCHEDULE.path) {
                                 val profile = meshProfile
-                                if (meshReadOnly && profile != null) SchoolTheme(value.config.copy(theme = ThemeMode.AMOLED), applySystemBars = false) {
+                                if (meshReadOnly && profile != null) SchoolTheme(value.config, applySystemBars = false) {
                                     MeshScheduleScreen(meshSchedule, meshHomework, homeworkDays, profile.id,
                                         fetchWeek = if (profile.autoSyncEnabled) ({ monday, retry ->
                                             aiVm.loadMeshSchedule(profile.id, monday, retry)
@@ -447,6 +445,10 @@ internal fun SchoolRoot(
                                             if (nav.currentBackStackEntry == source) nav.navigate("class-rating") { launchSingleTop = true }
                                         },
                                         showClassRating = ratingVm != null && profiles.any { !it.isSyntheticDemo && it.providerId == "mesh" },
+                                        openWorkbooks = {
+                                            if (nav.currentBackStackEntry == source) nav.navigate("workbook-subjects") { launchSingleTop = true }
+                                        },
+                                        showWorkbooks = workbookVm != null && profiles.any { !it.isSyntheticDemo && it.providerId == "mesh" },
                                         openOlympiads = {
                                             if (nav.currentBackStackEntry == source) nav.navigate("olympiads") { launchSingleTop = true }
                                         },
@@ -652,6 +654,11 @@ internal fun SchoolRoot(
                                 composable("digital-assignment") {
                                     DigitalAssignmentScreen(
                                         vm = digitalVm,
+                                        onMeshLogin = {
+                                            pendingCdzLogin = digitalVm.uiState.value.assignment?.id
+                                            aiVm.resetDiaryAuthFlowState()
+                                            showExpiredReAuthMesh = true
+                                        },
                                         back = { nav.popBackStack() }
                                     )
                                 }
@@ -872,7 +879,7 @@ internal fun SchoolRoot(
                                             workbookVm.downloadFile(owner, acc, file)
                                         },
                                         onRetry = {
-                                            workbookVm.openWorkViewer(owner, activeMesh, lessonItemId, workType)
+                                            workbookVm.openWorkViewer(owner, activeMesh, lessonItemId, workType, forceRefresh = true)
                                         },
                                         back = { if (nav.currentBackStackEntry == source) nav.popBackStack() }
                                     )
@@ -1001,7 +1008,7 @@ internal fun SchoolRoot(
                                 val day = back.arguments?.getLong("date")?.dateOrNull() ?: today
                                 val id = back.arguments?.getString("id").orEmpty()
                                 val profile = meshProfile
-                                if (meshReadOnly && profile != null) SchoolTheme(value.config.copy(theme = ThemeMode.AMOLED), applySystemBars = false) {
+                                if (meshReadOnly && profile != null) SchoolTheme(value.config, applySystemBars = false) {
                                     val profileId = profile.id
                                     val lessonClassifications = digitalVm?.classifications?.collectAsStateWithLifecycle()?.value.orEmpty()
                                     val lessonSessions = digitalVm?.sessions?.collectAsStateWithLifecycle()?.value.orEmpty()
@@ -1038,7 +1045,7 @@ internal fun SchoolRoot(
                                                     if (targetHw != null) {
                                                         val targetId = app.schoolflow.digital.DigitalAssignmentMapper.assignmentIdFor(targetHw.id, mat)
                                                         val existing = lessonSessions[targetId]
-                                                        val hasUnfinished = existing?.hasUnfinishedSession() == true
+                                                        val hasUnfinished = existing?.hasUnfinishedSession(targetHw.isCompleted) == true
                                                         dvm.openAssignment(
                                                             ownerKey = owner,
                                                             task = targetHw,
@@ -1075,7 +1082,10 @@ internal fun SchoolRoot(
                                             onWorkbookDownloadFile = if (workbookVm != null) {
                                                 { file -> workbookVm.downloadFile(profile, file) }
                                             } else null,
-                                            onWorkbookClearMessage = workbookVm?.let { { it.clearMessage() } }
+                                            onWorkbookClearMessage = workbookVm?.let { { it.clearMessage() } },
+                                            onWorkbookRetryLoad = workbookVm?.let {
+                                                { it.retryLesson(owner, profile, activeLessonItemId, localLessonId = id) }
+                                            }
                                         ) { nav.popBackStack() }
                                     }
                                 } else LessonDetail(value, id, day,
@@ -1096,7 +1106,7 @@ internal fun SchoolRoot(
                                     onClick = { nav.navigate("ai-chat") }
                                 )
                             }
-                            CompositionLocalProvider(LocalFlow provides barColors) {
+                            CompositionLocalProvider(LocalFlow provides c) {
                                 BottomNavigation(
                                     tab = selected,
                                     go = go,
@@ -1114,7 +1124,6 @@ internal fun SchoolRoot(
                     homeworkForm?.takeUnless { meshReadOnly || it.editing?.id in officialHomeworkIds }?.let { request ->
                         HomeworkEditor(value, today, request, vm) { homeworkForm = null }
                     }
-                    var showExpiredReAuthMesh by rememberSaveable { mutableStateOf(false) }
                     val expiredState = diaryRootState.authFlowState as? DiaryAuthFlowState.SessionExpired
                     if (expiredState != null && !showExpiredReAuthMesh && route != "school-accounts") {
                         DiarySessionExpiredSheet(
@@ -1135,10 +1144,19 @@ internal fun SchoolRoot(
                             aiVm = aiVm,
                             autoStartBrowser = true,
                             onAuthenticated = {
+                                val pending = pendingCdzLogin
+                                pendingCdzLogin = null
                                 showExpiredReAuthMesh = false
                                 aiVm.resetDiaryAuthFlowState()
+                                if (pending != null && route == "digital-assignment" && digitalVm != null) {
+                                    val current = digitalVm.uiState.value
+                                    if (current.ownerKey == owner && current.assignment?.id == pending && current.needsMeshLogin) {
+                                        digitalVm.retryLiveMetadata()
+                                    }
+                                }
                             },
                             dismiss = {
+                                pendingCdzLogin = null
                                 showExpiredReAuthMesh = false
                                 aiVm.resetDiaryAuthFlowState()
                             }

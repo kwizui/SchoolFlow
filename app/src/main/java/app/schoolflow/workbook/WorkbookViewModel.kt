@@ -40,6 +40,7 @@ class WorkbookViewModel @Inject constructor(
     val viewerState: StateFlow<WorkbookWorkViewerUiState> = _viewerState.asStateFlow()
 
     private var boundKey: String = ""
+    private var lessonJob: Job? = null
     private var subjectsOwner: String = "local"
     private var subjectsAccount: DiaryAccountEntity? = null
     private var subjectsSeq = 0L
@@ -54,48 +55,93 @@ class WorkbookViewModel @Inject constructor(
         ownerKey: String,
         account: DiaryAccountEntity?,
         lessonScheduleItemId: Long?,
-        localLessonId: String = ""
+        localLessonId: String = "",
+        forceRefresh: Boolean = false
     ) {
         val eligibleAccount = account != null && !account.isSyntheticDemo && account.providerId == "mesh"
         val nextKey = "$ownerKey|${account?.id.orEmpty()}|$localLessonId|${lessonScheduleItemId ?: 0L}"
-        if (nextKey == boundKey) return
+        // Same lesson re-opened: skip only when its work is already loaded or a load is running.
+        // A work that never loaded (error/offline) is requested again on every reopen.
+        val current = _lessonState.value
+        val needsRetry = current.canAttach && current.workDetail == null && !current.loading
+        if (!forceRefresh && nextKey == boundKey && !needsRetry) return
         boundKey = nextKey
+        lessonJob?.cancel()
         if (!eligibleAccount || account == null || (lessonScheduleItemId == null && localLessonId.isBlank())) {
-            _lessonState.value = WorkbookLessonUiState(lessonScheduleItemId = lessonScheduleItemId, canAttach = false)
+            _lessonState.value = WorkbookLessonUiState(
+                lessonScheduleItemId = lessonScheduleItemId,
+                canAttach = false,
+                loadPhase = WorkbookLoadPhase.EMPTY
+            )
             return
         }
         val initialEligible = lessonScheduleItemId != null && lessonScheduleItemId > 0L
         _lessonState.value = WorkbookLessonUiState(
             lessonScheduleItemId = lessonScheduleItemId,
             loading = true,
-            canAttach = initialEligible
+            canAttach = initialEligible,
+            workDetail = if (forceRefresh && current.lessonScheduleItemId == lessonScheduleItemId) current.workDetail else null,
+            draft = if (forceRefresh && current.lessonScheduleItemId == lessonScheduleItemId) current.draft else null,
+            loadPhase = WorkbookLoadPhase.LOADING
         )
-        viewModelScope.launch {
+        lessonJob = viewModelScope.launch {
             val resolvedId = (lessonScheduleItemId?.takeIf { it > 0L })
                 ?: if (localLessonId.isNotBlank()) repository.resolveLessonScheduleItemId(ownerKey, account.id, localLessonId) else null
             if (boundKey != nextKey) return@launch
             if (resolvedId == null || resolvedId <= 0L) {
-                _lessonState.value = WorkbookLessonUiState(lessonScheduleItemId = null, loading = false, canAttach = false)
+                _lessonState.value = WorkbookLessonUiState(
+                    lessonScheduleItemId = null,
+                    loading = false,
+                    canAttach = false,
+                    loadPhase = WorkbookLoadPhase.EMPTY
+                )
                 return@launch
             }
             val cached = repository.getCachedWorkForLesson(account.id, resolvedId)
             val draft = repository.getDraft(ownerKey, account.id, resolvedId)
             if (boundKey != nextKey) return@launch
             _lessonState.update {
-                it.copy(lessonScheduleItemId = resolvedId, canAttach = true, workDetail = cached, draft = draft, loading = cached == null)
+                it.copy(
+                    lessonScheduleItemId = resolvedId,
+                    canAttach = true,
+                    workDetail = cached ?: it.workDetail,
+                    draft = draft,
+                    loadPhase = if (cached != null) WorkbookLoadPhase.SUCCESS else WorkbookLoadPhase.LOADING,
+                    loading = cached == null || forceRefresh
+                )
             }
-            val fresh = try {
-                repository.loadWorkForLesson(account, resolvedId, forceRefresh = false)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                cached
-            }
+            val outcome = repository.loadWorkResult(account, resolvedId, forceRefresh = forceRefresh)
             if (boundKey != nextKey) return@launch
-            _lessonState.update {
-                it.copy(workDetail = fresh ?: it.workDetail, loading = false)
+            _lessonState.update { st ->
+                when (outcome) {
+                    is WorkLoadOutcome.Success -> st.copy(
+                        workDetail = outcome.detail,
+                        loading = false,
+                        loadPhase = WorkbookLoadPhase.SUCCESS,
+                        loadError = if (outcome.stale) "МЭШ недоступен — показана сохранённая копия." else null
+                    )
+                    WorkLoadOutcome.Empty -> st.copy(
+                        loading = false,
+                        loadPhase = if (st.workDetail != null) WorkbookLoadPhase.SUCCESS else WorkbookLoadPhase.EMPTY,
+                        loadError = null
+                    )
+                    is WorkLoadOutcome.Error -> st.copy(
+                        loading = false,
+                        loadPhase = if (st.workDetail != null) WorkbookLoadPhase.SUCCESS else WorkbookLoadPhase.ERROR,
+                        loadError = outcome.message
+                    )
+                }
             }
         }
+    }
+
+    fun retryLesson(
+        ownerKey: String,
+        account: DiaryAccountEntity?,
+        lessonScheduleItemId: Long?,
+        localLessonId: String = ""
+    ) {
+        bindLesson(ownerKey, account, lessonScheduleItemId, localLessonId, forceRefresh = true)
     }
 
     fun addFiles(ownerKey: String, account: DiaryAccountEntity, lessonScheduleItemId: Long, uris: List<Uri>) {
@@ -250,11 +296,6 @@ class WorkbookViewModel @Inject constructor(
                     errorMessage = res.errorMessage
                 )
             }
-            if (res.periods.isNotEmpty() || cachedPeriods.isNotEmpty()) {
-                _subjectWorksState.update { st ->
-                    if (st.periods.isEmpty()) st.copy(periods = res.periods.ifEmpty { cachedPeriods }) else st
-                }
-            }
         }
     }
 
@@ -282,6 +323,14 @@ class WorkbookViewModel @Inject constructor(
                 loading = true
             )
             loadSubjectWorksInternal(ownerKey, account, subjectId, subjectName, periodId = null, forceRefresh = false)
+        } else {
+            // Same subject re-opened: previews whose detail/pages failed earlier are requested again
+            // (single-flight guarded, bounded by the first 24 works).
+            prev.works.take(24).forEach { summary ->
+                if (summary.lessonScheduleItemId > 0L && prev.previewFilesByLessonId[summary.lessonScheduleItemId].isNullOrEmpty()) {
+                    ensurePreviewForWork(ownerKey, account, summary)
+                }
+            }
         }
     }
 
@@ -303,6 +352,22 @@ class WorkbookViewModel @Inject constructor(
         return "${startYear}-09-01" to "${startYear + 1}-06-30"
     }
 
+    /** Весь учебный год: дефолтный сентябрь–июнь, расширенный границами периодов МЭШ этого года. */
+    private fun wholeYearRange(periods: List<WorkbookPeriod>, today: LocalDate): Pair<String, String> {
+        val (defStart, defEnd) = defaultAcademicRange(today)
+        val startYear = defStart.take(4).toInt()
+        val windowStart = "$startYear-08-01"
+        val windowEnd = "${startYear + 1}-08-31"
+        val inYear = periods.filter {
+            val s = it.startDate.take(10)
+            val e = it.endDate.take(10)
+            s.length == 10 && e.length == 10 && s >= windowStart && e <= windowEnd
+        }
+        val start = (inYear.map { it.startDate.take(10) } + defStart).min()
+        val end = (inYear.map { it.endDate.take(10) } + defEnd).max()
+        return start to end
+    }
+
     private fun loadSubjectWorksInternal(
         ownerKey: String,
         account: DiaryAccountEntity,
@@ -320,22 +385,9 @@ class WorkbookViewModel @Inject constructor(
             }
             if (seq != subjectWorksSeq) return@launch
             val today = LocalDate.now()
-            val selectedPeriod = periodId?.let { id -> periods.firstOrNull { it.id == id } }
-                ?: periods.firstOrNull { p ->
-                    val s = runCatching { LocalDate.parse(p.startDate.take(10)) }.getOrNull()
-                    val e = runCatching { LocalDate.parse(p.endDate.take(10)) }.getOrNull()
-                    s != null && e != null && !today.isBefore(s) && !today.isAfter(e)
-                }
-                ?: periods.lastOrNull()
-
-            val (startDate, endDate) = if (selectedPeriod != null &&
-                selectedPeriod.startDate.isNotBlank() && selectedPeriod.endDate.isNotBlank()
-            ) {
-                selectedPeriod.startDate.take(10) to selectedPeriod.endDate.take(10)
-            } else {
-                defaultAcademicRange(today)
-            }
-            val periodKey = selectedPeriod?.id ?: "year_${startDate}_$endDate"
+            // Электронные тетради идут подряд за весь учебный год, без деления на четверти.
+            val (startDate, endDate) = wholeYearRange(periods, today)
+            val periodKey = "year_${startDate}_$endDate"
             val cachedWorks = repository.loadCachedSubjectWorks(ownerKey, account.id, subjectId, periodKey)
             if (seq != subjectWorksSeq) return@launch
 
@@ -344,8 +396,8 @@ class WorkbookViewModel @Inject constructor(
                     subjectId = subjectId,
                     subjectName = subjectName,
                     canLoad = true,
-                    periods = periods,
-                    selectedPeriodId = selectedPeriod?.id,
+                    periods = emptyList(),
+                    selectedPeriodId = null,
                     works = cachedWorks ?: it.works.takeIf { _ -> it.subjectId == subjectId }.orEmpty(),
                     loading = cachedWorks == null,
                     refreshing = cachedWorks != null,
@@ -415,7 +467,8 @@ class WorkbookViewModel @Inject constructor(
         ownerKey: String,
         account: DiaryAccountEntity?,
         lessonScheduleItemId: Long,
-        workType: WorkbookWorkType
+        workType: WorkbookWorkType,
+        forceRefresh: Boolean = false
     ) {
         val eligible = account != null && !account.isSyntheticDemo && account.providerId == "mesh" && lessonScheduleItemId > 0L
         if (!eligible || account == null) {
@@ -424,6 +477,7 @@ class WorkbookViewModel @Inject constructor(
             _viewerState.value = WorkbookWorkViewerUiState(
                 lessonScheduleItemId = lessonScheduleItemId,
                 workType = workType,
+                phase = WorkbookLoadPhase.ERROR,
                 errorKind = WorkbookErrorKind.NO_PROFILE,
                 errorMessage = "Подключите аккаунт МЭШ для просмотра работы."
             )
@@ -431,32 +485,52 @@ class WorkbookViewModel @Inject constructor(
         }
         val seq = ++viewerSeq
         viewerJob?.cancel()
+        val sameWork = _viewerState.value.let { it.lessonScheduleItemId == lessonScheduleItemId && it.workType == workType }
         _viewerState.value = WorkbookWorkViewerUiState(
             lessonScheduleItemId = lessonScheduleItemId,
             workType = workType,
-            loading = true
+            loading = true,
+            phase = WorkbookLoadPhase.LOADING,
+            // keep what is already on screen while a manual retry / refresh is running
+            detail = if (sameWork) _viewerState.value.detail else null
         )
         viewerJob = viewModelScope.launch {
             val cached = repository.getCachedWorkForLesson(account.id, lessonScheduleItemId)
             if (seq != viewerSeq) return@launch
             if (cached != null) {
-                _viewerState.update { it.copy(detail = cached, loading = false) }
+                _viewerState.update { it.copy(detail = cached, phase = WorkbookLoadPhase.SUCCESS) }
             }
-            val fresh = try {
-                repository.loadWorkForLesson(account, lessonScheduleItemId, workType, forceRefresh = cached == null)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            }
+            // Every (re)open triggers a request: a fresh cache hit is answered locally, anything else hits the
+            // network (single-flight + bounded exponential backoff live in the repository).
+            val outcome = repository.loadWorkResult(account, lessonScheduleItemId, workType, forceRefresh = forceRefresh)
             if (seq != viewerSeq) return@launch
-            _viewerState.update {
-                it.copy(
-                    loading = false,
-                    detail = fresh ?: it.detail,
-                    errorKind = if (fresh == null && it.detail == null) WorkbookErrorKind.NETWORK_ERROR else WorkbookErrorKind.NONE,
-                    errorMessage = if (fresh == null && it.detail == null) "Не удалось загрузить электронную работу." else null
-                )
+            _viewerState.update { st ->
+                when (outcome) {
+                    is WorkLoadOutcome.Success -> st.copy(
+                        loading = false,
+                        phase = WorkbookLoadPhase.SUCCESS,
+                        stale = outcome.stale,
+                        detail = outcome.detail,
+                        errorKind = WorkbookErrorKind.NONE,
+                        errorMessage = null
+                    )
+                    WorkLoadOutcome.Empty -> st.copy(
+                        loading = false,
+                        phase = WorkbookLoadPhase.EMPTY,
+                        stale = false,
+                        detail = null,
+                        errorKind = WorkbookErrorKind.NONE,
+                        errorMessage = null
+                    )
+                    is WorkLoadOutcome.Error -> st.copy(
+                        loading = false,
+                        // Previously loaded data is never thrown away because of a temporary failure.
+                        phase = if (st.detail != null) WorkbookLoadPhase.SUCCESS else WorkbookLoadPhase.ERROR,
+                        stale = st.detail != null,
+                        errorKind = outcome.kind,
+                        errorMessage = outcome.message
+                    )
+                }
             }
         }
     }

@@ -119,7 +119,7 @@ object DigitalAssignmentMapper {
                 is app.schoolflow.digital.engine.CdzContentClassification.Error ->
                     summary.sourceKind == DigitalSourceKind.MESH_LIVE
                 is app.schoolflow.digital.engine.CdzContentClassification.Unsupported ->
-                    cls.rawType == "challenge_ref" && summary.sourceKind == DigitalSourceKind.MESH_LIVE
+                    cls.rawType in setOf("challenge_ref", "test_spec_ref") && summary.sourceKind == DigitalSourceKind.MESH_LIVE
             }
         }
         if (summary.sourceKind == DigitalSourceKind.OFFICIAL_LINK_ONLY) return false
@@ -153,6 +153,30 @@ object DigitalAssignmentMapper {
         if (summary.sourceKind == DigitalSourceKind.OFFICIAL_LINK_ONLY) return false
         if (summary.availabilityState != DigitalAvailabilityState.CONFIRMED) return false
         return (summary.validatedQuestionCount ?: summary.totalQuestions ?: 0) > 0
+    }
+
+    /**
+     * Actionable CDZ items surfaced on Homework cards & TaskDetailSheet without cluttering them
+     * with ViewOnly/informational lesson materials. Includes confirmed tests plus real MESH_LIVE
+     * `challenge_ref`/`test_spec_ref`, loading checks, and retryable errors so ЦДЗ never vanish silently.
+     */
+    fun isHomeworkActionableDigital(summary: DigitalAssignmentSummary): Boolean {
+        if (canLaunchPassage(summary)) return true
+        if (summary.isInformationalMaterial || summary.sourceKind != DigitalSourceKind.MESH_LIVE) return false
+        val cls = summary.classification ?: return false
+        return when (cls) {
+            is app.schoolflow.digital.engine.CdzContentClassification.Unsupported ->
+                cls.rawType in setOf("challenge_ref", "test_spec_ref")
+            is app.schoolflow.digital.engine.CdzContentClassification.Error ->
+                !(cls.kind == app.schoolflow.digital.engine.CdzClassificationErrorKind.AUTH_EXPIRED &&
+                    summary.officialStatusText.trim().equals("Изучить", ignoreCase = true))
+            is app.schoolflow.digital.engine.CdzContentClassification.Loading ->
+                summary.isAssignedMaterial || summary.hasStructuredDigitalFlag ||
+                    summary.officialStatusText.lowercase(Locale.ROOT).let {
+                        it.contains("execute") || it.contains("пройти") || it.contains("выполн")
+                    }
+            else -> false
+        }
     }
 
     /** Maps summary metadata into the 5 distinct question availability states. */
@@ -189,7 +213,9 @@ object DigitalAssignmentMapper {
         if (cls is app.schoolflow.digital.engine.CdzContentClassification.ViewOnly) {
             return summary.officialUrl.isNotBlank()
         }
-        if (cls is app.schoolflow.digital.engine.CdzContentClassification.Unsupported && cls.rawType == "challenge_ref") {
+        if (cls is app.schoolflow.digital.engine.CdzContentClassification.Unsupported &&
+            cls.rawType in setOf("challenge_ref", "test_spec_ref")
+        ) {
             return false
         }
         return (summary.sourceKind == DigitalSourceKind.OFFICIAL_LINK_ONLY ||
@@ -300,7 +326,7 @@ object DigitalAssignmentMapper {
             )
         val cachedQuestionsList = session?.cachedAssignment?.questions.orEmpty()
         val supportedCachedCount = cachedQuestionsList.count { it.isSupportedInteractive() }
-        val cachedQuestions = supportedCachedCount.takeIf { it > 0 }
+        val cachedQuestions = cachedQuestionsList.size.takeIf { supportedCachedCount > 0 }
         val hasExplicitZero = parseExplicitZeroQuestions(status)
         val declaredQuestionCount = parseQuestionCount(status)
         val classifiedCount = when (classification) {
@@ -309,7 +335,7 @@ object DigitalAssignmentMapper {
             is app.schoolflow.digital.engine.CdzContentClassification.ViewOnly -> 0
             else -> null
         }
-        val declaredCount = classifiedCount ?: cachedQuestions ?: declaredQuestionCount ?: if (hasExplicitZero) 0 else demoQuestions
+        val declaredCount = cachedQuestions ?: classifiedCount ?: declaredQuestionCount ?: if (hasExplicitZero) 0 else demoQuestions
         val declaredPercent = parseResultPercent(status)
         val officialScoreText = session?.officialResult?.scoreText
         val officialDone = task.isCompleted ||

@@ -50,6 +50,8 @@ internal fun GradesScreen(
     openFinalGrades: () -> Unit,
     openClassRating: () -> Unit = {},
     showClassRating: Boolean = false,
+    openWorkbooks: () -> Unit = {},
+    showWorkbooks: Boolean = false,
     openOlympiads: () -> Unit = {},
     showOlympiads: Boolean = false,
     profiles: List<DiaryAccountEntity>,
@@ -174,6 +176,9 @@ internal fun GradesScreen(
             if (showClassRating) {
                 item("class-rating") { JournalLink("Рейтинг класса", Glyph.CHART, openClassRating) }
             }
+            if (showWorkbooks) {
+                item("workbooks") { JournalLink("Электронные тетради", Glyph.NOTEBOOK, openWorkbooks) }
+            }
             if (showOlympiads) {
                 item("olympiads") { JournalLink("Олимпиады", Glyph.FLAG, openOlympiads) }
             }
@@ -197,7 +202,15 @@ internal fun GradesScreen(
                         JournalPill("Сегодня") { mondayDay = null }
                     }
                 }
-                if (dateRows.isEmpty()) item("week-empty") { JournalMessage("За эту неделю оценок нет") }
+                if (dateRows.isEmpty()) item("week-empty") {
+                    Text(
+                        "Оценок нет",
+                        Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                        color = JournalMuted,
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
                 dateRows.forEach { (day, rows) ->
                     val date = LocalDate.ofEpochDay(day)
                     item("date-$day") {

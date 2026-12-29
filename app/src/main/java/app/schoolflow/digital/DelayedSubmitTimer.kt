@@ -119,7 +119,7 @@ object DelayedSubmitTimer {
 
     fun sanitizeUserMessage(raw: String?, fallback: String): String {
         val text = raw?.trim().orEmpty()
-        if (text.isEmpty()) return fallback
+        if (text.isEmpty() || app.schoolflow.diary.session.SessionDiagnostics.redact(text) != text) return fallback
         val lower = text.lowercase()
         val technicalMarkers = listOf(
             "http", "json", "exception", "java.", "kotlin.", "stacktrace", "traceback",
@@ -175,10 +175,10 @@ fun DelayedSubmitSheet(
     ModalBottomSheet(
         onDismissRequest = dismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF000000),
-        contentColor = Color.White,
+        containerColor = c.background,
+        contentColor = c.text,
         tonalElevation = 0.dp,
-        scrimColor = Color.Black.copy(alpha = 0.72f),
+        scrimColor = Color.Black.copy(alpha = if (c.isLight) 0.36f else 0.72f),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         sheetMaxWidth = 560.dp,
         dragHandle = null,
@@ -187,7 +187,7 @@ fun DelayedSubmitSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF000000))
+                .background(c.background)
                 .navigationBarsPadding()
                 .imePadding()
                 .padding(horizontal = 24.dp, vertical = 14.dp),
@@ -197,7 +197,7 @@ fun DelayedSubmitSheet(
                 Modifier
                     .size(36.dp, 4.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF2C2C2E))
+                    .background(c.fieldOutline)
             )
             Spacer(Modifier.height(22.dp))
 
@@ -205,7 +205,7 @@ fun DelayedSubmitSheet(
                 text = "Установить отлегу?",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Medium,
-                color = Color.White,
+                color = c.text,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -213,19 +213,19 @@ fun DelayedSubmitSheet(
             Text(
                 text = "Отлега позволяет выбрать время, через которое решённое ЦДЗ будет готово к отправке, чтобы прохождение ЦДЗ выглядело более легитимно.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFFA0A0A6),
+                color = c.secondary,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
 
             Spacer(Modifier.height(26.dp))
 
-            // Compact rectangular AMOLED input plate with moderate corners (no pill/oval shape)
+            // Compact rectangular input plate with moderate corners (no pill/oval shape)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF0D0D10))
+                    .background(c.surface)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
@@ -262,7 +262,7 @@ fun DelayedSubmitSheet(
                         fontSize = 36.sp,
                         lineHeight = 42.sp,
                         fontWeight = FontWeight.Light,
-                        color = Color(0xFF636366),
+                        color = c.tertiary,
                         textAlign = TextAlign.Center
                     ),
                     modifier = Modifier.padding(horizontal = 8.dp).padding(bottom = 16.dp)
@@ -312,12 +312,12 @@ fun DelayedSubmitSheet(
             Spacer(Modifier.height(26.dp))
 
             val primaryBg by animateColorAsState(
-                targetValue = if (canConfirm) Color.White else Color(0xFF1A1A1D),
+                targetValue = if (canConfirm) c.text else c.raised,
                 animationSpec = tween(160),
                 label = "delay_btn_bg"
             )
             val primaryFg by animateColorAsState(
-                targetValue = if (canConfirm) Color.Black else Color(0xFF636366),
+                targetValue = if (canConfirm) c.background else c.tertiary,
                 animationSpec = tween(160),
                 label = "delay_btn_fg"
             )
@@ -358,7 +358,7 @@ fun DelayedSubmitSheet(
                         .fillMaxWidth()
                         .height(48.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF000000))
+                        .background(c.background)
                         .springClickable(pressedScale = 0.97f) {
                             haptics.tap()
                             closeAnimated { onWithoutDelay() }
@@ -369,7 +369,7 @@ fun DelayedSubmitSheet(
                         text = "Без отлеги",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Medium,
-                        color = Color(0xFFA0A0A6)
+                        color = c.secondary
                     )
                 }
             }
@@ -394,7 +394,7 @@ private fun IndependentTimeUnitField(
     val c = LocalFlow.current
     val haptics = LocalHaptics.current
     val containerBg by animateColorAsState(
-        targetValue = if (isActive) Color(0xFF17171C) else Color(0xFF0D0D10),
+        targetValue = if (isActive) c.selectedSurface else c.raised,
         animationSpec = tween(160),
         label = "unit_bg"
     )
@@ -402,8 +402,8 @@ private fun IndependentTimeUnitField(
         targetValue = when {
             isError -> c.amber
             isActive -> c.accent
-            value.isBlank() || value == "00" -> Color(0xFF8E8E93)
-            else -> Color.White
+            value.isBlank() || value == "00" -> c.tertiary
+            else -> c.text
         },
         animationSpec = tween(160),
         label = "unit_fg"
@@ -450,7 +450,7 @@ private fun IndependentTimeUnitField(
                                 fontFeatureSettings = "tnum",
                                 letterSpacing = 1.sp,
                                 textAlign = TextAlign.Center,
-                                color = Color(0xFF48484A)
+                                color = c.tertiary.copy(alpha = 0.65f)
                             )
                         )
                     }
@@ -466,7 +466,7 @@ private fun IndependentTimeUnitField(
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = if (isActive) c.accent else Color(0xFF707075),
+            color = if (isActive) c.accent else c.secondary,
             textAlign = TextAlign.Center
         )
     }

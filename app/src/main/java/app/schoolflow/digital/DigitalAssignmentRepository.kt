@@ -99,10 +99,14 @@ class DigitalAssignmentRepository internal constructor(
                     canonical == "challenge:${s.cachedAssignment.challengeId}")
         }
         val persisted = matchingSession?.cachedClassification
+        val isStaleUnresolvedUnsupported = persisted is app.schoolflow.digital.engine.CdzContentClassification.Unsupported &&
+            persisted.rawType in setOf("CDZ", "challenge_ref", "test_spec_ref") &&
+            (System.currentTimeMillis() - (matchingSession.lastAvailabilityCheckedAtMs)) > 15L * 60L * 1000L
         if (!forceRefresh &&
             persisted != null &&
             persisted !is app.schoolflow.digital.engine.CdzContentClassification.Loading &&
             persisted !is app.schoolflow.digital.engine.CdzContentClassification.Error &&
+            !isStaleUnresolvedUnsupported &&
             matchingSession.cachedClassificationFingerprint == fp
         ) {
             classificationCoordinator.seed(canonical, persisted, ownerKey = safeOwner)
@@ -415,10 +419,52 @@ class DigitalAssignmentRepository internal constructor(
         val completeRes = dataSource.completeAttempt(safeOwner, assignment)
         if (completeRes.isFailure) return Result.failure(completeRes.exceptionOrNull()!!)
 
-        val official = dataSource.fetchOfficialResult(ownerKey = safeOwner, assignment = assignment, attemptId = attemptId).getOrNull()
+        // Bounded follow-up verification: МЭШ may take a short moment to finalize score/status.
+        var official: DigitalOfficialAttemptSummary? = null
+        var verifiedByHistory = false
+        for (attemptIdx in 0 until 3) {
+            val resAttempt = dataSource.fetchOfficialResult(ownerKey = safeOwner, assignment = assignment, attemptId = attemptId)
+            if (resAttempt.isSuccess) {
+                val candidate = resAttempt.getOrThrow()
+                official = candidate
+                if (!candidate.completedAt.isNullOrBlank() || candidate.gotScore != null || !candidate.scoreText.isNullOrBlank()) {
+                    break
+                }
+            } else {
+                app.schoolflow.digital.engine.CdzDiagnostics.record(
+                    stage = app.schoolflow.digital.engine.CdzDiagnosticStage.NETWORK,
+                    code = "VERIFY_RESULT_RETRY_${attemptIdx + 1}",
+                    detail = resAttempt.exceptionOrNull()?.javaClass?.simpleName.orEmpty(),
+                    assignmentId = assignment.id
+                )
+            }
+            if (official == null || (official.completedAt.isNullOrBlank() && official.gotScore == null)) {
+                val histRes = dataSource.fetchAttemptHistory(ownerKey = safeOwner, assignment = assignment)
+                if (histRes.isSuccess) {
+                    val match = histRes.getOrThrow().firstOrNull { it.attemptId == attemptId }
+                    if (match != null && (match.completedAt.isNotBlank() || match.score != null)) {
+                        verifiedByHistory = true
+                        break
+                    }
+                }
+            }
+            if (attemptIdx < 2) {
+                kotlinx.coroutines.delay(400L * (attemptIdx + 1))
+            }
+        }
+        val serverConfirmed = verifiedByHistory ||
+            (official != null && (!official.completedAt.isNullOrBlank() || official.gotScore != null || !official.scoreText.isNullOrBlank()))
+        if (!serverConfirmed) {
+            app.schoolflow.digital.engine.CdzDiagnostics.record(
+                stage = app.schoolflow.digital.engine.CdzDiagnosticStage.SESSION,
+                code = "COMPLETE_SERVER_CONFIRM_PENDING",
+                detail = "attempt=$attemptId",
+                assignmentId = assignment.id
+            )
+        }
         val session = mutateSession(safeOwner, assignment.id) { current ->
             val updatedAssignment = (current.cachedAssignment ?: assignment).copy(
-                officialCompleted = true,
+                officialCompleted = serverConfirmed || current.cachedAssignment?.officialCompleted == true,
                 lastAttemptId = attemptId,
                 officialAttempt = official ?: current.officialResult
             )
@@ -439,7 +485,7 @@ class DigitalAssignmentRepository internal constructor(
                 sessionActive = false,
                 isMinimized = false,
                 activeRunRunning = false,
-                sessionStatusText = "",
+                sessionStatusText = if (serverConfirmed) "" else "Отправлено, ожидается подтверждение МЭШ",
                 delayedSubmitReadyAtEpochMs = null,
                 sessionEpoch = current.sessionEpoch + 1L,
                 attemptHistorySnapshots = (current.attemptHistorySnapshots.filterNot { it.attemptId == snap.attemptId } + snap).takeLast(20),
@@ -449,11 +495,75 @@ class DigitalAssignmentRepository internal constructor(
                 )
             )
         }
-        if (assignment.homeworkId.isNotBlank()) {
+        if (serverConfirmed && assignment.homeworkId.isNotBlank()) {
             runCatching { schoolRepository?.setHomeworkDone(assignment.homeworkId, true) }
         }
         return Result.success(official to session)
     }
+
+    /** Creates a decoupled [app.schoolflow.digital.engine.CdzPlatformGateway] backed by this repository. */
+    fun createPlatformGateway(): app.schoolflow.digital.engine.CdzPlatformGateway =
+        object : app.schoolflow.digital.engine.CdzPlatformGateway {
+            override suspend fun loadCurrentSession(ownerKey: String, assignmentId: String): DigitalAssignmentSession? {
+                ensureLoaded(ownerKey)
+                return getCurrentSession(ownerKey, assignmentId)
+            }
+
+            override suspend fun refreshMetadata(ownerKey: String, assignment: DigitalAssignment) =
+                refreshLiveMetadata(ownerKey, assignment)
+
+            override suspend fun startOrResumeAttempt(ownerKey: String, assignment: DigitalAssignment) =
+                startOrResumeLiveAttempt(ownerKey, assignment)
+
+            override suspend fun saveDraftAnswer(
+                ownerKey: String,
+                assignmentId: String,
+                questionId: String,
+                answer: DigitalAnswer,
+                expectedSessionEpoch: Long,
+                expectedAttemptId: Long
+            ) = updateProgress(
+                ownerKey = ownerKey,
+                assignmentId = assignmentId,
+                invalidateServerSyncedQuestionId = questionId,
+                expectedSessionEpoch = expectedSessionEpoch,
+                expectedAttemptId = expectedAttemptId
+            ) { p ->
+                p.copy(answers = p.answers + (questionId to answer), checkedFeedback = p.checkedFeedback - questionId)
+            }
+
+            override suspend fun submitAnswer(
+                ownerKey: String,
+                assignment: DigitalAssignment,
+                attemptId: Long,
+                question: DigitalQuestion,
+                answer: DigitalAnswer,
+                expectedSessionEpoch: Long
+            ) = syncAnswerToServer(ownerKey, assignment, attemptId, question, answer, expectedSessionEpoch)
+
+            override suspend fun completeAttempt(
+                ownerKey: String,
+                assignment: DigitalAssignment,
+                attemptId: Long,
+                attemptKey: String
+            ) = completeOfficialAttempt(ownerKey, assignment, attemptId, attemptKey)
+
+            override suspend fun fetchOfficialResult(ownerKey: String, assignment: DigitalAssignment, attemptId: Long) =
+                dataSource.fetchOfficialResult(ownerKey, assignment, attemptId)
+
+            override suspend fun fetchAttemptHistory(ownerKey: String, assignment: DigitalAssignment) =
+                dataSource.fetchAttemptHistory(ownerKey, assignment)
+
+            override suspend fun recordCompletionVerified(
+                ownerKey: String,
+                assignment: DigitalAssignment,
+                official: DigitalOfficialAttemptSummary?
+            ) {
+                if (assignment.homeworkId.isNotBlank()) {
+                    runCatching { schoolRepository?.setHomeworkDone(assignment.homeworkId, true) }
+                }
+            }
+        }
 
     suspend fun loadOfficialResult(
         ownerKey: String,
@@ -649,10 +759,12 @@ class DigitalAssignmentRepository internal constructor(
         isRunning: Boolean = false,
         cachedAssignmentSnapshot: DigitalAssignment? = null
     ): DigitalAssignmentSession = mutateSession(ownerKey, assignmentId) { current ->
+        val cached = current.cachedAssignment ?: cachedAssignmentSnapshot
+        val finished = cached?.sourceKind == DigitalSourceKind.MESH_LIVE && current.isCurrentAttemptFinished(cached)
         current.copy(
-            cachedAssignment = current.cachedAssignment ?: cachedAssignmentSnapshot,
-            sessionActive = sessionActive,
-            isMinimized = isMinimized,
+            cachedAssignment = cached,
+            sessionActive = sessionActive && !finished,
+            isMinimized = isMinimized && !finished,
             sessionStatusText = statusText,
             activeRunProcessedCount = processedCount,
             activeRunQuestionCount = if (totalCount > 0) totalCount else current.activeRunQuestionCount,

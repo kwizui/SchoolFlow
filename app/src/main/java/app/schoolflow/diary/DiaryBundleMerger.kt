@@ -908,8 +908,8 @@ internal object DiaryBundleMerger {
                 textValue = textValue,
                 workLabel = g.workLabel?.take(160)?.takeIf { it.isNotBlank() } ?: prevGrade?.workLabel.takeIf { !live },
                 teacherName = g.teacherName?.take(160)?.takeIf { it.isNotBlank() }
-                    ?: linkedLessonTeacher?.take(160)
-                    ?: prevGrade?.teacherName.takeIf { !live || sameSubjectAndDate },
+                    ?: prevGrade?.teacherName?.take(160)?.takeIf { (!live || sameSubjectAndDate) && it.isNotBlank() }
+                    ?: linkedLessonTeacher?.take(160),
                 lessonTopic = g.lessonTopic?.take(400)?.takeIf { it.isNotBlank() } ?: prevGrade?.lessonTopic.takeIf { !live || sameSubjectAndDate },
                 weight = safeWeight,
                 typeId = typeId,
@@ -1239,7 +1239,7 @@ internal object DiaryBundleMerger {
             (current.config.studyDays + importedWeekdays).ifEmpty { setOf(1, 2, 3, 4, 5) }
         }
 
-        val nextData = current.copy(
+        val preBackfillData = current.copy(
             subjects = subjectsMap.values.toList(),
             overrides = overridesById.values.toList(),
             lessons = lessonsById.values.toList(),
@@ -1257,6 +1257,27 @@ internal object DiaryBundleMerger {
             ),
             scheduleSource = nextScheduleSource
         )
+        // Update previously saved grades whose teacherName was missing once their exact lesson teacher is available.
+        val diaryReadOnly = bundle.providerId == DiaryProviderId.MESH || bundle.providerId == DiaryProviderId.MY_SCHOOL
+        val (nextData, backfilledTeachers) = app.schoolflow.domain.backfillMissingGradeTeachers(preBackfillData, readOnly = diaryReadOnly)
+        if (backfilledTeachers > 0) {
+            val updatedById = nextData.grades.associateBy { it.id }
+            existingLinks.entries.toList().forEach { (k, link) ->
+                if (link.entityType != "grade") return@forEach
+                val g = updatedById[link.localEntityId] ?: return@forEach
+                val prevTeacher = sanitizedGrades.firstOrNull { it.id == g.id }?.teacherName
+                if (prevTeacher != g.teacherName) {
+                    val newHash = sha256(listOf("grade", g.subjectId, g.displayValue, g.weight, g.epochDay, g.typeId,
+                        g.comment, g.periodId, g.workLabel, g.teacherName, g.lessonTopic).joinToString("|") +
+                        g.diaryActivityKind?.let { "|$it" }.orEmpty() +
+                        g.lessonId?.let { "|L:$it" }.orEmpty())
+                    val refreshed = link.copy(contentHash = newHash, updatedAt = now)
+                    existingLinks[k] = refreshed
+                    updatedLinks[k] = refreshed
+                    gradesUpdated++
+                }
+            }
+        }
         val outcome = DiarySyncOutcome(
             accountId = account.id,
             providerId = bundle.providerId,

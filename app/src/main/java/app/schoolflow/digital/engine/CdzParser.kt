@@ -67,6 +67,13 @@ class CdzParser(
         val unsupported = parsed
             .filter { it.category == CdzQuestionCategory.UNKNOWN && it.externalMeta.rawAnswerType.isNotBlank() }
             .mapTo(linkedSetOf()) { it.externalMeta.rawAnswerType }
+        val allTypes = parsed.map { it.externalMeta.rawAnswerType.ifBlank { it.category.name } }.distinct()
+        CdzDiagnostics.record(
+            stage = CdzDiagnosticStage.PARSER,
+            code = "PARSED_ATTEMPT",
+            detail = "q=${parsed.size} unsupported=${unsupported.size} types=${allTypes.joinToString(",")}",
+            assignmentId = assignmentId
+        )
         if (unsupported.isNotEmpty()) {
             CdzDiagnostics.record(
                 stage = CdzDiagnosticStage.PARSER,
@@ -232,7 +239,7 @@ class CdzParser(
             required = task.str("required").let { it != "false" },
             prompt = promptText.ifBlank { "Задание ${index + 1}" },
             promptSpans = resolvedPromptSpans,
-            contents = contents,
+            contents = contents + listOfNotNull(details.backgroundImage),
             options = details.options,
             matchingPairs = details.matchingPairs,
             matchingSources = details.matchingSources,
@@ -414,6 +421,38 @@ class CdzParser(
             if (type.startsWith("content/math") || block.str("atomic_type").equals("math", true)) {
                 val latex = block.str("content").ifBlank { block.str("text") }
                 if (latex.isNotBlank()) ordered += ParsedBlockItem.Other(CdzContent.Formula(latex))
+                return@forEach
+            }
+            if (type == "content/iframe" || type == "content/embed" || type == "iframe" || type == "embed") {
+                val src = MeshCdzParser.cdzAbsoluteUrl(
+                    block.str("src").ifBlank { block.str("url") }.ifBlank { block.str("link") }
+                )
+                if (src.isNotBlank() && app.schoolflow.digital.DigitalAssignmentValidator.isSafeHttpsUrl(src)) {
+                    ordered += ParsedBlockItem.Other(
+                        CdzContent.Link(
+                            title = block.str("title").ifBlank { block.str("description") }.ifBlank { "Интерактивный фрейм" },
+                            url = src,
+                            note = "Встроенный модуль"
+                        )
+                    )
+                }
+                return@forEach
+            }
+            if (type == "content/html" || type == "html") {
+                val rawHtml = block.strRaw("html").ifBlank { block.strRaw("content") }.ifBlank { block.strRaw("text") }
+                val iframeSrc = Regex("""(?is)<iframe[^>]+src\s*=\s*["']([^"']+)["']""").find(rawHtml)?.groupValues?.getOrNull(1)
+                if (!iframeSrc.isNullOrBlank()) {
+                    val abs = MeshCdzParser.cdzAbsoluteUrl(iframeSrc)
+                    if (app.schoolflow.digital.DigitalAssignmentValidator.isSafeHttpsUrl(abs)) {
+                        ordered += ParsedBlockItem.Other(
+                            CdzContent.Link("Интерактивный фрейм", abs, "Встроенный модуль")
+                        )
+                    }
+                }
+                val plain = MeshCdzParser.decodeHtmlEntities(rawHtml.replace(Regex("""(?is)<[^>]+>"""), " "))
+                    .replace(Regex("""\s+"""), " ")
+                    .trim()
+                if (plain.isNotBlank()) pushText(blockTextId, plain, null)
                 return@forEach
             }
             val text = block.strRaw("text")

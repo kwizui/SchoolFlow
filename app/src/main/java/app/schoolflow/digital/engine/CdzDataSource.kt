@@ -38,7 +38,7 @@ class CdzRequestCoordinator(
                 CdzDiagnostics.record(
                     stage = CdzDiagnosticStage.DATA_SOURCE,
                     code = "COALESCE_HIT",
-                    detail = key,
+                    detail = "request joined",
                     assignmentId = assignmentId,
                     emitToLogcat = false
                 )
@@ -74,20 +74,20 @@ class CdzRequestCoordinator(
         hostOrUrl: String = "uchebnik.mos.ru",
         block: suspend () -> Result<T>
     ): Result<T> {
-        when (val gate = sharedCoordinator.checkAllowed(hostOrUrl)) {
-            is RequestGateResult.Blocked -> {
-                CdzDiagnostics.record(
-                    stage = CdzDiagnosticStage.NETWORK,
-                    code = if (gate.backoff.isAccountRestricted) "RESTRICTED_STOP" else "RATE_LIMIT_STOP",
-                    detail = "$operation wait=${gate.backoff.remainingSeconds()}s",
-                    assignmentId = assignmentId
-                )
-                return Result.failure(MeshCdzServiceUnavailableException(429, gate.backoff.reason))
-            }
-            RequestGateResult.Allowed -> Unit
-        }
         var attempt = 0
         while (true) {
+            when (val gate = sharedCoordinator.checkAllowed(hostOrUrl)) {
+                is RequestGateResult.Blocked -> {
+                    CdzDiagnostics.record(
+                        stage = CdzDiagnosticStage.NETWORK,
+                        code = if (gate.backoff.isAccountRestricted) "RESTRICTED_STOP" else "RATE_LIMIT_STOP",
+                        detail = "$operation wait=${gate.backoff.remainingSeconds()}s",
+                        assignmentId = assignmentId
+                    )
+                    return Result.failure(MeshCdzServiceUnavailableException(429, gate.backoff.reason))
+                }
+                RequestGateResult.Allowed -> Unit
+            }
             val res = try {
                 block()
             } catch (c: CancellationException) {
@@ -97,6 +97,7 @@ class CdzRequestCoordinator(
             }
             if (res.isSuccess) return res
             val err = res.exceptionOrNull() ?: return res
+            if (err is CancellationException) throw err
             val classified = CdzErrorHandler.classify(err)
             if (!classified.retryable || attempt >= maxRetries || sharedCoordinator.isBackoffActive(hostOrUrl)) {
                 CdzErrorHandler.recordDiagnostic(classified, assignmentId)

@@ -7,6 +7,10 @@ import app.schoolflow.diary.DiaryOAuthManager
 import app.schoolflow.diary.DiaryOAuthTokens
 import app.schoolflow.diary.DiaryProviderId
 import app.schoolflow.diary.MeshCookieRefresh
+import app.schoolflow.diary.session.AuthenticationErrorHandler
+import app.schoolflow.diary.session.RequestCoordinator
+import app.schoolflow.diary.session.RequestGateResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -54,6 +58,8 @@ data class MeshCdzSessionAuth(
     val roleId: String,
     val issuedAtMs: Long = System.currentTimeMillis()
 ) {
+    override fun toString(): String = "MeshCdzSessionAuth([REDACTED])"
+
     fun cookieHeader(): String = cookies.entries
         .filter { it.key.isNotBlank() && it.value.isNotBlank() }
         .joinToString("; ") { "${it.key}=${it.value}" }
@@ -86,6 +92,9 @@ class MeshCdzSessionManager internal constructor(
         httpClient = sharedHttpClient.newBuilder()
             .followRedirects(false)
             .followSslRedirects(false)
+            .connectTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
             .build(),
         tokenSource = object : MeshCdzTokenSource {
             override suspend fun acquire(
@@ -121,6 +130,8 @@ class MeshCdzSessionManager internal constructor(
                                 Result.failure(MeshCdzAuthRequiredException("Доступ к Библиотеке МЭШ не подтверждён. Основная сессия сохранена."))
                             is app.schoolflow.diary.DiaryProviderError.RateLimited ->
                                 Result.failure(MeshCdzServiceUnavailableException(429, err.message))
+                            is app.schoolflow.diary.DiaryProviderError.ServiceUnavailable ->
+                                Result.failure(MeshCdzServiceUnavailableException(err.httpCode, err.message))
                             else ->
                                 Result.failure(MeshCdzNetworkException(err.message.ifBlank { "МЭШ временно недоступен." }))
                         }
@@ -139,35 +150,39 @@ class MeshCdzSessionManager internal constructor(
         ownerKey: String,
         referer: String = "$eomBaseUrl/exam/",
         sharingKey: String = "",
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        rejected: MeshCdzSessionAuth? = null
     ): MeshCdzSessionAuth = withContext(Dispatchers.IO) {
         val safeOwner = ownerKey.ifBlank { "local" }
         val lock = sessionLocks.getOrPut(safeOwner) { Mutex() }
         lock.withLock {
             val existing = cachedSessions[safeOwner]
             val now = System.currentTimeMillis()
-            if (!forceRefresh && existing != null && !existing.isStale(now)) {
-                return@withLock existing
-            }
+            // A second response from the old session may arrive after a parallel renewal.
+            // Compare instances inside the owner lock so it cannot evict the new one.
+            if (existing != null && !existing.isStale(now) &&
+                (!forceRefresh || (rejected != null && existing !== rejected))
+            ) return@withLock existing
+            if (rejected != null && existing === rejected) cachedSessions.remove(safeOwner)
             // Honor shared rate-limit / account-restriction backoff across all МЭШ hosts.
-            when (val gate = app.schoolflow.diary.session.RequestCoordinator.shared.checkAllowed(eomBaseUrl, now)) {
-                is app.schoolflow.diary.session.RequestGateResult.Blocked -> {
+            when (val gate = RequestCoordinator.shared.checkAllowed(eomBaseUrl, now)) {
+                is RequestGateResult.Blocked -> {
                     throw MeshCdzServiceUnavailableException(429, gate.backoff.reason)
                 }
-                app.schoolflow.diary.session.RequestGateResult.Allowed -> Unit
+                RequestGateResult.Allowed -> Unit
             }
             // Prevent rapid forced EOM OAuth re-bootstrap storms (max 1 forced bootstrap per 30s per owner).
             if (forceRefresh) {
                 val lastForced = lastForcedBootstrapMs[safeOwner] ?: 0L
-                if (now - lastForced in 0L until FORCED_BOOTSTRAP_COOLDOWN_MS && existing != null) {
+                if (now - lastForced in 0L until FORCED_BOOTSTRAP_COOLDOWN_MS && (existing != null || rejected != null)) {
                     app.schoolflow.diary.session.SessionDiagnostics.record(
                         category = app.schoolflow.diary.session.SessionDiagnosticCategory.CDZ_ISOLATION,
                         code = "EOM_FORCE_COOLDOWN",
                         accountId = safeOwner
                     )
-                    return@withLock existing
+                    if (existing != null && existing !== rejected && !existing.isStale(now)) return@withLock existing
+                    throw MeshCdzAuthRequiredException("Библиотека МЭШ не подтвердила вход. Повторите вход в МЭШ.")
                 }
-                lastForcedBootstrapMs[safeOwner] = now
             }
             val (account, tokens) = tokenSource.acquire(
                 ownerKey = safeOwner,
@@ -214,8 +229,15 @@ class MeshCdzSessionManager internal constructor(
                 "Не удалось открыть сессию Библиотеки МЭШ. Повторите вход или откройте задание в браузере."
             )
 
+            if (forceRefresh) lastForcedBootstrapMs[safeOwner] = System.currentTimeMillis()
             cachedSessions[safeOwner] = established
             established
+        }
+    }
+
+    internal fun discardRejected(ownerKey: String, rejected: MeshCdzSessionAuth) {
+        cachedSessions.computeIfPresent(ownerKey.ifBlank { "local" }) { _, current ->
+            if (current === rejected) null else current
         }
     }
 
@@ -280,7 +302,7 @@ class MeshCdzSessionManager internal constructor(
         if (hasEomSessionCookies(jar)) {
             val res = runCatching { refreshEomOnce(jar, referer, sharingKey) }
                 .getOrElse { err ->
-                    if (err is MeshCdzNetworkException || err is MeshCdzServiceUnavailableException) throw err
+                    if (err is CancellationException || err is MeshCdzNetworkException || err is MeshCdzServiceUnavailableException) throw err
                     null
                 }
             if (res != null && !res.token.isNullOrBlank()) {
@@ -342,7 +364,21 @@ class MeshCdzSessionManager internal constructor(
         )
     }
 
-    private data class EomRefreshResult(val token: String?, val profileId: String?)
+    private class EomRefreshResult(val token: String?, val profileId: String?)
+
+    private fun checkLibraryResponse(url: String, status: Int, raw: String, retryAfter: String?) {
+        val requests = RequestCoordinator.shared
+        val pause = when {
+            AuthenticationErrorHandler.isAccountRestrictionResponse(status, raw) ->
+                requests.recordAccountRestriction(url, retryAfter)
+            status == 429 -> requests.recordRateLimit(url, retryAfter)
+            status >= 500 -> throw MeshCdzServiceUnavailableException(
+                status, "Библиотека МЭШ временно недоступна. Попробуйте позже."
+            )
+            else -> return
+        }
+        throw MeshCdzServiceUnavailableException(429, pause.reason)
+    }
 
     private fun refreshEomOnce(
         jar: MutableMap<String, String>,
@@ -369,24 +405,7 @@ class MeshCdzSessionManager internal constructor(
             httpClient.newCall(reqBuilder.build()).execute().use { resp ->
                 storeSetCookies(resp.headers("Set-Cookie"), jar)
                 val raw = resp.body?.string().orEmpty()
-                if (app.schoolflow.diary.session.AuthenticationErrorHandler.isAccountRestrictionResponse(resp.code, raw)) {
-                    val backoff = app.schoolflow.diary.session.RequestCoordinator.shared.recordAccountRestriction(
-                        eomBaseUrl, resp.header("Retry-After")
-                    )
-                    throw MeshCdzServiceUnavailableException(429, backoff.reason)
-                }
-                if (resp.code == 429) {
-                    val backoff = app.schoolflow.diary.session.RequestCoordinator.shared.recordRateLimit(
-                        eomBaseUrl, resp.header("Retry-After")
-                    )
-                    throw MeshCdzServiceUnavailableException(429, backoff.reason)
-                }
-                if (resp.code >= 500) {
-                    throw MeshCdzServiceUnavailableException(
-                        httpCode = resp.code,
-                        message = "Библиотека МЭШ временно недоступна. Попробуйте позже."
-                    )
-                }
+                checkLibraryResponse(url, resp.code, raw, resp.header("Retry-After"))
                 if (!resp.isSuccessful) {
                     return null
                 }
@@ -397,7 +416,7 @@ class MeshCdzSessionManager internal constructor(
         }
     }
 
-    private data class BootstrapResult(val token: String?, val cookies: Map<String, String>)
+    private class BootstrapResult(val token: String?, val cookies: Map<String, String>)
 
     /**
      * Standard OAuth 2.0 authorization code exchange between `school.mos.ru` and `uchebnik.mos.ru`.
@@ -414,11 +433,7 @@ class MeshCdzSessionManager internal constructor(
         var callbackState: String? = null
 
         for (hop in 0 until 8) {
-            val response = try {
-                executeBootstrapGet(current, cookies, schoolBearer, HTML_ACCEPT)
-            } catch (e: IOException) {
-                throw MeshCdzNetworkException("Сетевая ошибка при входе в Библиотеку МЭШ.", e)
-            }
+            val response = executeBootstrapGet(current, cookies, schoolBearer, HTML_ACCEPT)
             if (response.status !in 200..399) return null
             val next = response.location ?: extractMetaRefreshUrl(response.body) ?: return null
             val resolved = resolveUrl(current, next)
@@ -458,7 +473,7 @@ class MeshCdzSessionManager internal constructor(
         return BootstrapResult(parsed?.token, cookies.toMap())
     }
 
-    private data class BootstrapHttpResponse(val status: Int, val location: String?, val body: String)
+    private class BootstrapHttpResponse(val status: Int, val location: String?, val body: String)
 
     private fun executeBootstrapGet(
         url: String,
@@ -496,13 +511,17 @@ class MeshCdzSessionManager internal constructor(
                 }
             }
             .build()
-        return httpClient.newCall(request).execute().use { resp ->
-            storeSetCookies(resp.headers("Set-Cookie"), cookies)
-            BootstrapHttpResponse(
-                status = resp.code,
-                location = resp.header("Location"),
-                body = resp.body?.string().orEmpty()
-            )
+        val gate = RequestCoordinator.shared.checkAllowed(url)
+        if (gate is RequestGateResult.Blocked) throw MeshCdzServiceUnavailableException(429, gate.backoff.reason)
+        return try {
+            httpClient.newCall(request).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                checkLibraryResponse(url, resp.code, body, resp.header("Retry-After"))
+                storeSetCookies(resp.headers("Set-Cookie"), cookies)
+                BootstrapHttpResponse(resp.code, resp.header("Location"), body)
+            }
+        } catch (e: IOException) {
+            throw MeshCdzNetworkException("Сетевая ошибка при входе в Библиотеку МЭШ.", e)
         }
     }
 
@@ -553,7 +572,7 @@ class MeshCdzSessionManager internal constructor(
     companion object {
         const val SCHOOL_BASE = "https://school.mos.ru"
         const val EOM_BASE = "https://uchebnik.mos.ru"
-        internal const val STANDARD_USER_AGENT = "SchoolFlow/2.8-alpha (Android)"
+        internal const val STANDARD_USER_AGENT = "SchoolFlow/2.9.7-rc3 (Android)"
         private const val FORCED_BOOTSTRAP_COOLDOWN_MS = 30_000L
         private const val HTML_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
         private const val OAUTH_SCOPE = "email phone profile oic_given_name oic_family_name oic_middle_name oic_birthdate"

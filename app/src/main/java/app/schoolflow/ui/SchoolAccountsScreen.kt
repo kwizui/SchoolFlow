@@ -400,7 +400,7 @@ internal fun SchoolAccountsScreen(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF000000))
+                        .background(c.background)
                         .padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {

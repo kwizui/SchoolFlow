@@ -65,6 +65,12 @@ internal fun collectTeacherDirectoryEntries(obj: JsonObject, target: MutableMap<
     inspectPerson(obj["teacher"])
     inspectPerson(obj["teachers"])
     inspectPerson(obj["replacement_teacher"])
+    inspectPerson(obj["author"])
+    inspectPerson(obj["created_by"])
+    inspectPerson(obj["created_by_user"])
+    inspectPerson(obj["evaluator"])
+    inspectPerson(obj["given_by"])
+    inspectPerson(obj["updated_by"])
     (obj["replacement"] as? JsonObject)?.let { rep ->
         inspectPerson(rep["teacher"])
         remember(
@@ -76,6 +82,14 @@ internal fun collectTeacherDirectoryEntries(obj: JsonObject, target: MutableMap<
         .ifBlank { obj.teacherField("teacher_full_name") }
         .ifBlank { obj.teacherField("teacher_name") }
     remember(obj.teacherField("teacher_id"), flatName)
+    remember(
+        obj.teacherField("author_id").ifBlank { obj.teacherField("created_by_user_id") },
+        obj.teacherField("author_fio")
+            .ifBlank { obj.teacherField("author_full_name") }
+            .ifBlank { obj.teacherField("author_name") }
+            .ifBlank { obj.teacherField("created_by_fio") }
+            .ifBlank { obj.teacherField("created_by_name") }
+    )
     (obj["lesson"] as? JsonObject)?.let { collectTeacherDirectoryEntries(it, target) }
     (obj["details"] as? JsonObject)?.let { collectTeacherDirectoryEntries(it, target) }
     (obj["info"] as? JsonObject)?.let { collectTeacherDirectoryEntries(it, target) }
@@ -177,6 +191,65 @@ internal fun meshTeacherSelection(obj: JsonObject): MeshTeacherSelection {
         }
     }
     return MeshTeacherSelection(names.toList(), ids, hasReplacement)
+}
+
+/**
+ * Extracts the actual author who put a grade/mark (never falls back to subject teachers).
+ * Prefers direct `teacher`/`replacement_teacher` fields on the mark object, then explicit
+ * mark-author fields (`author`, `created_by`, `created_by_user`, `evaluator`, `given_by`, `updated_by`).
+ */
+internal fun meshMarkAuthorSelection(mark: JsonObject): MeshTeacherSelection {
+    val direct = meshTeacherSelection(mark)
+    if (direct.names.isNotEmpty() || direct.hasReplacement) return direct
+
+    val names = linkedSetOf<String>()
+    val ids = linkedSetOf<String>().apply { addAll(direct.ids) }
+    fun addName(value: String) {
+        val clean = OctoDiaryCompatibleParser.sanitizeTeacherName(value)
+        if (clean.isNotBlank() && clean.any(Char::isLetter)) names += clean
+        else teacherId(clean)?.let(ids::add)
+    }
+    fun inspect(value: kotlinx.serialization.json.JsonElement?) {
+        when (value) {
+            is JsonObject -> {
+                listOf("user_id", "teacher_id", "staff_id", "person_id", "id")
+                    .firstNotNullOfOrNull { teacherId(value.teacherField(it)) }?.let(ids::add)
+                val parts = listOf(
+                    value.teacherField("last_name").ifBlank { value.teacherField("surname") },
+                    value.teacherField("first_name").ifBlank { value.teacherField("name") },
+                    value.teacherField("middle_name").ifBlank { value.teacherField("patronymic") }
+                ).map(OctoDiaryCompatibleParser::sanitizeTeacherName).filter(String::isNotBlank)
+                addName(parts.joinToString(" ").ifBlank {
+                    value.teacherField("fio")
+                        .ifBlank { value.teacherField("full_name") }
+                        .ifBlank { value.teacherField("display_name") }
+                        .ifBlank { value.teacherField("short_name") }
+                })
+            }
+            is JsonArray -> value.forEach(::inspect)
+            is JsonPrimitive -> addName(value.contentOrNull.orEmpty())
+            else -> Unit
+        }
+    }
+
+    listOf("author", "created_by", "created_by_user", "evaluator", "given_by", "updated_by").forEach { key ->
+        if (names.isEmpty()) inspect(mark[key])
+    }
+    listOf("author_id", "created_by_user_id", "updated_by_user_id", "teacher_user_id").forEach { key ->
+        teacherId(mark.teacherField(key))?.let(ids::add)
+    }
+    if (names.isEmpty()) {
+        addName(
+            mark.teacherField("author_fio")
+                .ifBlank { mark.teacherField("author_full_name") }
+                .ifBlank { mark.teacherField("author_name") }
+                .ifBlank { mark.teacherField("created_by_fio") }
+                .ifBlank { mark.teacherField("created_by_name") }
+                .ifBlank { mark.teacherField("updated_by_fio") }
+                .ifBlank { mark.teacherField("updated_by_name") }
+        )
+    }
+    return MeshTeacherSelection(names.toList(), ids, direct.hasReplacement)
 }
 
 internal fun chooseMeshTeacher(primary: MeshTeacherSelection, detail: MeshTeacherSelection?): MeshTeacherSelection {

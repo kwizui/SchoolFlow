@@ -3,6 +3,7 @@ package app.schoolflow.digital
 import app.schoolflow.data.HomeworkEntity
 import app.schoolflow.data.SchoolData
 import app.schoolflow.data.StudyMaterialEntity
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
@@ -251,18 +252,40 @@ class DefaultDigitalAssignmentDataSource private constructor(
             val allowedTries = (info["allowed_tries"] as? JsonPrimitive)?.intOrNull?.coerceAtLeast(0) ?: 0
             val lastAttemptId = (info["last_attempt_id"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()?.takeIf { it > 0L }
                 ?: (info["last_attempt_id"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L }
-            val reportedQuestionCount = listOf("tasks_count", "task_count", "questions_count", "question_count", "amount_tasks")
+            val reportedQuestionCount = listOf(
+                "task_total_count", "tasks_count", "task_count",
+                "questions_count", "question_count", "amount_tasks",
+                "total_tasks", "total_questions"
+            )
                 .firstNotNullOfOrNull { key ->
                     (info[key] as? JsonPrimitive)?.intOrNull?.takeIf { it >= 0 }
                 }
             val history = runCatching {
                 MeshCdzParser.parseHistoryEntries(client.attemptHistory(ownerKey, challengeId, resolvedUrl))
-            }.getOrDefault(emptyList())
+            }.getOrElse { err ->
+                if (err is CancellationException) throw err
+                app.schoolflow.digital.engine.CdzDiagnostics.record(
+                    stage = app.schoolflow.digital.engine.CdzDiagnosticStage.NETWORK,
+                    code = "HIST_LOAD_WARN",
+                    detail = err::class.simpleName.orEmpty(),
+                    assignmentId = assignment.id
+                )
+                assignment.attemptHistory
+            }
             val officialSummary = if (lastAttemptId != null) {
                 runCatching {
                     val raw = client.attemptResult(ownerKey, challengeId, lastAttemptId, resolvedUrl)
                     MeshCdzParser.parseOfficialAttemptResult(challengeId, lastAttemptId, raw)
-                }.getOrNull()
+                }.getOrElse { err ->
+                    if (err is CancellationException) throw err
+                    app.schoolflow.digital.engine.CdzDiagnostics.record(
+                        stage = app.schoolflow.digital.engine.CdzDiagnosticStage.NETWORK,
+                        code = "RESULT_LOAD_WARN",
+                        detail = err::class.simpleName.orEmpty(),
+                        assignmentId = assignment.id
+                    )
+                    null
+                }
             } else null
 
             Result.success(
@@ -286,9 +309,11 @@ class DefaultDigitalAssignmentDataSource private constructor(
             Result.success(
                 assignment.copy(
                     requiresEomAuth = true,
-                    providerNote = authErr.message ?: "Требуется авторизация в Библиотеке МЭШ."
+                    providerNote = DelayedSubmitTimer.sanitizeUserMessage(authErr.message, "Войдите в МЭШ, чтобы открыть задание.")
                 )
             )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (err: Exception) {
             Result.failure(err)
         }
@@ -415,13 +440,39 @@ class DefaultDigitalAssignmentDataSource private constructor(
             return local
         }
         val client = meshClient ?: return local
-        val url = material.url.trim()
-        val derived = MeshCdzApiClient.derivePageUrl(url) ?: url
-        val challengeId = MeshCdzApiClient.challengeOf(derived)
+        var url = material.url.trim()
+        var derived = MeshCdzApiClient.derivePageUrl(url) ?: url
+        var challengeId = MeshCdzApiClient.challengeOf(derived)
         val cmsUuid = MeshCdzApiClient.extractMaterialUuidFromUrl(derived)
             ?: MeshCdzApiClient.extractMaterialUuidFromExternalId(material.externalId)
 
         return try {
+            // 0. If URL is missing (e.g. unenriched homework:/lesson: material), attempt launch resolution first
+            // instead of blindly probing /cms/api/v5/materials/{uuid} and caching HTTP 404.
+            if (url.isBlank() && !cmsUuid.isNullOrBlank()) {
+                val discovered = runCatching {
+                    client.resolveHomeworkMaterialLaunchUrl(
+                        ownerKey = ownerKey,
+                        materialUuid = cmsUuid,
+                        dueEpochDay = material.dueEpochDay
+                    )
+                }.getOrElse { err ->
+                    if (err is kotlinx.coroutines.CancellationException) throw err
+                    app.schoolflow.digital.engine.CdzDiagnostics.record(
+                        stage = app.schoolflow.digital.engine.CdzDiagnosticStage.NETWORK,
+                        code = "CLASSIFY_LAUNCH_WARN",
+                        detail = err::class.simpleName.orEmpty(),
+                        assignmentId = "cdz:${material.id}"
+                    )
+                    null
+                }
+                if (!discovered.isNullOrBlank()) {
+                    url = discovered
+                    derived = MeshCdzApiClient.derivePageUrl(url) ?: url
+                    challengeId = MeshCdzApiClient.challengeOf(derived)
+                }
+            }
+
             // 1. Direct challenge URL: inspect read-only /info without starting any attempt.
             if (!challengeId.isNullOrBlank()) {
                 client.ensureSession(ownerKey, derived)
@@ -444,12 +495,16 @@ class DefaultDigitalAssignmentDataSource private constructor(
                     fallbackStatus = material.status,
                     contentFingerprint = fp
                 )
-                // If CMS metadata references a challenge ID without inline questions, fetch read-only /info.
+                val metaSummary = app.schoolflow.digital.engine.CdzNormalizer.extractCmsMaterialMeta(meta)
+                // If CMS metadata references a challenge ID or test_specification_id without inline questions, fetch read-only metadata.
                 val refChallenge = when (classified) {
                     is app.schoolflow.digital.engine.CdzContentClassification.Unsupported ->
-                        if (classified.rawType == "challenge_ref") {
-                            app.schoolflow.digital.engine.CdzNormalizer.extractCmsMaterialMeta(meta).challengeId
-                        } else ""
+                        if (classified.rawType == "challenge_ref") metaSummary.challengeId else ""
+                    else -> ""
+                }
+                val refSpecId = when (classified) {
+                    is app.schoolflow.digital.engine.CdzContentClassification.Unsupported ->
+                        if (classified.rawType == "test_spec_ref") metaSummary.testSpecificationId else ""
                     else -> ""
                 }
                 if (refChallenge.isNotBlank()) {
@@ -466,7 +521,6 @@ class DefaultDigitalAssignmentDataSource private constructor(
                     if (chClass is app.schoolflow.digital.engine.CdzContentClassification.Interactive) {
                         val hasMetaTheory = meta.containsKey("description") || meta.containsKey("theory") ||
                             meta.containsKey("contents") || meta.containsKey("materials")
-                        val metaSummary = app.schoolflow.digital.engine.CdzNormalizer.extractCmsMaterialMeta(meta)
                         if (hasMetaTheory && metaSummary.type !in setOf("test_specification", "homework_test", "challenge", "exam")) {
                             return app.schoolflow.digital.engine.CdzContentClassification.Mixed(
                                 questionCount = chClass.questionCount,
@@ -479,6 +533,24 @@ class DefaultDigitalAssignmentDataSource private constructor(
                         }
                     }
                     return chClass
+                }
+                if (refSpecId.isNotBlank()) {
+                    val preview = runCatching { client.fetchSpecPreview(ownerKey, refSpecId) }.getOrElse { err ->
+                        if (err is kotlinx.coroutines.CancellationException) throw err
+                        app.schoolflow.digital.engine.CdzDiagnostics.record(
+                            stage = app.schoolflow.digital.engine.CdzDiagnosticStage.NETWORK,
+                            code = "SPEC_PREVIEW_WARN",
+                            detail = err::class.simpleName.orEmpty(),
+                            assignmentId = "cdz:${material.id}"
+                        )
+                        return classified
+                    }
+                    return app.schoolflow.digital.engine.CdzContentClassifier.classifyJsonPayload(
+                        json = preview,
+                        sourceUrl = derived.ifBlank { url },
+                        fallbackStatus = material.status,
+                        contentFingerprint = fp
+                    )
                 }
                 return classified
             }

@@ -727,7 +727,7 @@ internal fun StudioContentTab(
             WidgetField.TIMER, WidgetField.TIMER_CAPTION, WidgetField.PROGRESS,
             WidgetField.NEXT, WidgetField.START, WidgetField.END,
             WidgetField.DATE, WidgetField.WEEKDAY, WidgetField.STATUS,
-            WidgetField.REMAINING, WidgetField.AVERAGE, WidgetField.GRADES,
+            WidgetField.REMAINING, WidgetField.AVERAGE, WidgetField.SUBJECT_AVERAGE, WidgetField.GRADES,
             WidgetField.HOMEWORK, WidgetField.TABLE, WidgetField.DIVIDERS
         )
         primaryFields.forEach { field ->

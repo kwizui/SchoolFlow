@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -31,11 +32,24 @@ class TokenRefreshCoordinator(
 ) {
     interface SessionStateEmitter {
         fun onRefreshing(providerId: DiaryProviderId, accountId: String, displayName: String)
+        fun onRefreshFinished(accountId: String)
         fun onAuthenticated(providerId: DiaryProviderId, accountId: String, displayName: String, resetLoopGuard: Boolean)
         fun onError(providerId: DiaryProviderId, accountId: String, displayName: String, error: ClassifiedAuthError, emitSheet: Boolean)
     }
 
-    private val mutexes = ConcurrentHashMap<String, Mutex>()
+    // Only overlapping callers share a transport failure. Never cache credentials or a
+    // negative result for later retries. The mutex still serializes storage and rotation.
+    private class Waiters {
+        var failure: DiaryAuthExchangeResult.Failure? = null
+        var tokenVersion: Long = -1
+    }
+
+    private class RefreshQueue {
+        val mutex = Mutex()
+        @Volatile var waiters = Waiters()
+    }
+
+    private val queues = ConcurrentHashMap<String, RefreshQueue>()
     private val lastRefreshSuccessMs = ConcurrentHashMap<String, Long>()
     private val consecutivePostRefresh401 = ConcurrentHashMap<String, Int>()
 
@@ -57,8 +71,9 @@ class TokenRefreshCoordinator(
         failedAccessToken: String? = null,
         allowGlobalLogout: Boolean = true
     ): DiaryAuthExchangeResult {
-        val mutex = mutexes.getOrPut(accountId) { Mutex() }
-        if (mutex.isLocked) {
+        val queue = queues.getOrPut(accountId) { RefreshQueue() }
+        val waiting = queue.waiters
+        if (queue.mutex.isLocked) {
             SessionDiagnostics.record(
                 category = SessionDiagnosticCategory.CONCURRENCY,
                 code = "REFRESH_WAITED",
@@ -66,7 +81,7 @@ class TokenRefreshCoordinator(
                 emitToLogcat = false
             )
         }
-        return mutex.withLock {
+        return queue.mutex.withLock {
             val now = clockMs()
             val loadRes = withContext(Dispatchers.IO) { tokenStorage.load(accountId) }
             val current = when (loadRes) {
@@ -114,7 +129,7 @@ class TokenRefreshCoordinator(
 
             // Honor active rate limit / account restriction BEFORE touching refresh endpoints.
             val host = if (providerId == DiaryProviderId.MESH) "school.mos.ru" else "authedu.mosreg.ru"
-            when (val gate = requestCoordinator.checkAllowed(host, now)) {
+            when (val gate = requestCoordinator.checkAllowed(host, now, accountId)) {
                 is RequestGateResult.Blocked -> {
                     val sec = gate.backoff.remainingSeconds(now).coerceAtLeast(1)
                     val kind = if (gate.backoff.isAccountRestricted) AuthErrorKind.ACCOUNT_RESTRICTED else AuthErrorKind.RATE_LIMITED
@@ -142,6 +157,11 @@ class TokenRefreshCoordinator(
                     accountId = accountId
                 )
                 return@withLock DiaryAuthExchangeResult.Success(current)
+            }
+
+            // Re-check the current token and all server pauses before sharing any failure.
+            if (waiting.tokenVersion == current.tokenVersion) {
+                waiting.failure?.let { return@withLock it }
             }
 
             // Anti-401 loop guard: prevent hammering auth endpoints on repeated rejections within 60s.
@@ -192,106 +212,127 @@ class TokenRefreshCoordinator(
                 code = if (force) "REFRESH_FORCED" else "REFRESH_PROACTIVE",
                 accountId = accountId
             )
-            stateEmitter.onRefreshing(providerId, accountId, accountDisplayName)
-
-            val refreshed = try {
-                auth.refreshAccessToken(current)
-            } catch (c: CancellationException) {
-                SessionDiagnostics.record(
-                    category = SessionDiagnosticCategory.REFRESH,
-                    code = "REFRESH_CANCELLED",
-                    accountId = accountId,
-                    emitToLogcat = false
-                )
-                throw c
-            }
-
-            when (refreshed) {
-                is DiaryAuthExchangeResult.Success -> {
-                    val saved = withContext(Dispatchers.IO) {
-                        tokenStorage.saveAtomic(
-                            accountId = accountId,
-                            tokens = refreshed.tokens,
-                            expectedMinVersion = current.tokenVersion,
-                            allowVersionReset = false
-                        )
-                    }
-                    if (saved == null) {
-                        val msg = "Защищённое хранилище Android временно недоступно. Повторите синхронизацию."
-                        stateEmitter.onError(
-                            providerId, accountId, accountDisplayName,
-                            ClassifiedAuthError(AuthErrorKind.STORAGE_ERROR, msg, httpCode = 503),
-                            emitSheet = false
-                        )
-                        return@withLock DiaryAuthExchangeResult.Failure(DiaryProviderError.ServiceUnavailable(msg, 503))
-                    }
-                    lastRefreshSuccessMs[accountId] = clockMs()
-                    if (!force) consecutivePostRefresh401[accountId] = 0
+            if (allowGlobalLogout) stateEmitter.onRefreshing(providerId, accountId, accountDisplayName)
+            try {
+                val refreshed = try {
+                    auth.refreshAccessToken(current)
+                } catch (c: CancellationException) {
                     SessionDiagnostics.record(
                         category = SessionDiagnosticCategory.REFRESH,
-                        code = "REFRESH_OK",
-                        detail = "ver=${saved.tokenVersion}",
-                        accountId = accountId
+                        code = "REFRESH_CANCELLED",
+                        accountId = accountId,
+                        emitToLogcat = false
                     )
-                    stateEmitter.onAuthenticated(providerId, accountId, accountDisplayName, resetLoopGuard = !force)
-                    DiaryAuthExchangeResult.Success(saved)
+                    throw c
+                } catch (_: IOException) {
+                    DiaryAuthExchangeResult.Failure(
+                        DiaryProviderError.NetworkUnavailable("Не удалось обновить сессию. Проверьте подключение и повторите попытку.")
+                    )
                 }
-                is DiaryAuthExchangeResult.Failure -> {
-                    val classified = AuthenticationErrorHandler.classifyProviderError(
-                        error = refreshed.error,
-                        isRefreshFailure = true,
-                        isSubService = !allowGlobalLogout
-                    )
-                    when (classified.kind) {
-                        AuthErrorKind.REFRESH_TOKEN_EXPIRED,
-                        AuthErrorKind.SESSION_REVOKED -> {
-                            // Race guard: did a manual login write a fresher token version while refresh ran?
-                            val latest = (withContext(Dispatchers.IO) { tokenStorage.load(accountId) } as? DiaryTokenLoadResult.Loaded)?.tokens
-                            if (latest != null && latest.tokenVersion > current.tokenVersion && !latest.isExpired(clockMs())) {
-                                SessionDiagnostics.record(
-                                    category = SessionDiagnosticCategory.RECOVERY,
-                                    code = "NEWER_LOGIN_WON_RACE",
+
+                when (refreshed) {
+                    is DiaryAuthExchangeResult.Success -> {
+                        val saved = withContext(Dispatchers.IO) {
+                            tokenStorage.saveAtomic(
+                                accountId = accountId,
+                                tokens = refreshed.tokens,
+                                expectedMinVersion = current.tokenVersion,
+                                allowVersionReset = false
+                            )
+                        }
+                        if (saved == null) {
+                            val msg = "Защищённое хранилище Android временно недоступно. Повторите синхронизацию."
+                            stateEmitter.onError(
+                                providerId, accountId, accountDisplayName,
+                                ClassifiedAuthError(AuthErrorKind.STORAGE_ERROR, msg, httpCode = 503),
+                                emitSheet = false
+                            )
+                            return@withLock DiaryAuthExchangeResult.Failure(DiaryProviderError.ServiceUnavailable(msg, 503))
+                        }
+                        lastRefreshSuccessMs[accountId] = clockMs()
+                        if (!force) consecutivePostRefresh401[accountId] = 0
+                        SessionDiagnostics.record(
+                            category = SessionDiagnosticCategory.REFRESH,
+                            code = "REFRESH_OK",
+                            detail = "ver=${saved.tokenVersion}",
+                            accountId = accountId
+                        )
+                        stateEmitter.onAuthenticated(providerId, accountId, accountDisplayName, resetLoopGuard = !force)
+                        DiaryAuthExchangeResult.Success(saved)
+                    }
+                    is DiaryAuthExchangeResult.Failure -> {
+                        val classified = AuthenticationErrorHandler.classifyProviderError(
+                            error = refreshed.error,
+                            isRefreshFailure = true,
+                            isSubService = !allowGlobalLogout
+                        )
+                        if (classified.kind == AuthErrorKind.NETWORK_ERROR ||
+                            (classified.kind == AuthErrorKind.SERVER_ERROR && (classified.httpCode ?: 0) in 500..599)
+                        ) {
+                            // Publish only to callers already queued behind this request.
+                            val pending = queue.waiters
+                            queue.waiters = Waiters()
+                            pending.tokenVersion = current.tokenVersion
+                            pending.failure = refreshed
+                        }
+                        when (classified.kind) {
+                            AuthErrorKind.REFRESH_TOKEN_EXPIRED,
+                            AuthErrorKind.SESSION_REVOKED -> {
+                                // Race guard: did a manual login write a fresher token version while refresh ran?
+                                val latest = (withContext(Dispatchers.IO) { tokenStorage.load(accountId) } as? DiaryTokenLoadResult.Loaded)?.tokens
+                                if (latest != null && latest.tokenVersion > current.tokenVersion && !latest.isExpired(clockMs())) {
+                                    SessionDiagnostics.record(
+                                        category = SessionDiagnosticCategory.RECOVERY,
+                                        code = "NEWER_LOGIN_WON_RACE",
+                                        accountId = accountId
+                                    )
+                                    stateEmitter.onAuthenticated(providerId, accountId, accountDisplayName, resetLoopGuard = true)
+                                    return@withLock DiaryAuthExchangeResult.Success(latest)
+                                }
+                                if (allowGlobalLogout) {
+                                    withContext(Dispatchers.IO) {
+                                        tokenStorage.revokeRefreshCredentials(accountId, current)
+                                    }
+                                }
+                                stateEmitter.onError(providerId, accountId, accountDisplayName, classified, emitSheet = allowGlobalLogout)
+                            }
+                            AuthErrorKind.ACCOUNT_RESTRICTED -> {
+                                val pause = requestCoordinator.recordAccountRestriction(
+                                    hostOrUrl = host,
+                                    retryAfterHeader = classified.retryAfterSeconds?.toString(),
+                                    nowMs = clockMs(),
                                     accountId = accountId
                                 )
-                                stateEmitter.onAuthenticated(providerId, accountId, accountDisplayName, resetLoopGuard = true)
-                                return@withLock DiaryAuthExchangeResult.Success(latest)
+                                stateEmitter.onError(providerId, accountId, accountDisplayName, classified, emitSheet = false)
+                                // The sync and sign-in UIs must both see a pause, not an expired login.
+                                return@withLock DiaryAuthExchangeResult.Failure(
+                                    DiaryProviderError.RateLimited(pause.reason, pause.remainingSeconds(clockMs()).coerceAtLeast(1))
+                                )
                             }
-                            if (allowGlobalLogout) {
-                                withContext(Dispatchers.IO) {
-                                    tokenStorage.revokeRefreshCredentials(accountId, current)
-                                }
+                            AuthErrorKind.RATE_LIMITED -> {
+                                requestCoordinator.recordRateLimit(
+                                    hostOrUrl = host,
+                                    retryAfterHeader = classified.retryAfterSeconds?.toString(),
+                                    nowMs = clockMs(),
+                                    accountId = accountId
+                                )
+                                stateEmitter.onError(providerId, accountId, accountDisplayName, classified, emitSheet = false)
                             }
-                            stateEmitter.onError(providerId, accountId, accountDisplayName, classified, emitSheet = allowGlobalLogout)
+                            else -> {
+                                SessionDiagnostics.record(
+                                    category = SessionDiagnosticCategory.NETWORK_ERROR,
+                                    code = "REFRESH_FAILED_${classified.kind.name}",
+                                    accountId = accountId
+                                )
+                                stateEmitter.onError(providerId, accountId, accountDisplayName, classified, emitSheet = false)
+                            }
                         }
-                        AuthErrorKind.ACCOUNT_RESTRICTED -> {
-                            requestCoordinator.recordAccountRestriction(
-                                hostOrUrl = host,
-                                retryAfterHeader = classified.retryAfterSeconds?.toString(),
-                                nowMs = clockMs(),
-                                accountId = accountId
-                            )
-                            stateEmitter.onError(providerId, accountId, accountDisplayName, classified, emitSheet = false)
-                        }
-                        AuthErrorKind.RATE_LIMITED -> {
-                            requestCoordinator.recordRateLimit(
-                                hostOrUrl = host,
-                                retryAfterHeader = classified.retryAfterSeconds?.toString(),
-                                nowMs = clockMs(),
-                                accountId = accountId
-                            )
-                            stateEmitter.onError(providerId, accountId, accountDisplayName, classified, emitSheet = false)
-                        }
-                        else -> {
-                            SessionDiagnostics.record(
-                                category = SessionDiagnosticCategory.NETWORK_ERROR,
-                                code = "REFRESH_FAILED_${classified.kind.name}",
-                                accountId = accountId
-                            )
-                            stateEmitter.onError(providerId, accountId, accountDisplayName, classified, emitSheet = false)
-                        }
+                        refreshed
                     }
-                    refreshed
                 }
+            } finally {
+                // Includes cancellation during I/O or persistence, and errors scoped to one service.
+                if (allowGlobalLogout) stateEmitter.onRefreshFinished(accountId)
             }
         }
     }

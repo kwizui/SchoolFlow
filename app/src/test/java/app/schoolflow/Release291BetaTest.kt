@@ -18,8 +18,8 @@ import java.io.File
 class Release291BetaTest {
     @Test fun gradleVersionIs292BetaCode95() {
         val gradle = File("build.gradle.kts").let { if (it.isFile) it else File("app/build.gradle.kts") }.readText()
-        assertTrue(gradle.contains("versionCode = 95"))
-        assertTrue(gradle.contains("""versionName = "2.9.2-beta""""))
+        assertTrue(gradle.contains("versionCode = 99"))
+        assertTrue(gradle.contains("""versionName = "2.9.7-rc3""""))
     }
 
     @Test fun allXmlV31WidgetProvidersDisablePeriodicPolling() {
